@@ -1379,7 +1379,7 @@ mkFirst.addEventListener("pointerdown", startMarkerDrag("first"));
 let rulerRaf = 0;
 document.addEventListener("selectionchange", () => {
   if(rulerRaf) return;
-  rulerRaf = requestAnimationFrame(() => { rulerRaf = 0; refreshRuler(); updateCharCount(); refreshTableBar(); refreshBoxBar(); refreshLineSel(); });
+  rulerRaf = requestAnimationFrame(() => { rulerRaf = 0; refreshRuler(); updateCharCount(); refreshTableBar(); refreshBoxBar(); refreshLineSel(); nudgeCaretPastCheckbox(); });
 });
 window.addEventListener("resize", refreshRuler);
 
@@ -2002,10 +2002,26 @@ function fixChecklists(){
       cb.type = "checkbox";
       cb.setAttribute("contenteditable", "false");
       li.prepend(cb);
+    }else if(li.firstElementChild !== cb){
+      li.prepend(cb); // チェックボックスは常に項目の先頭に置く
     }
     li.classList.toggle("done", cb.checked);
     if(cb.checked) cb.setAttribute("checked", ""); else cb.removeAttribute("checked");
   });
+  nudgeCaretPastCheckbox();
+}
+function nudgeCaretPastCheckbox(){
+  // キャレットがチェックボックスの左（li の要素オフセット0）にいたら、右へ移す。
+  // 改行で新しい項目ができると、ブラウザはキャレットを (li, 0) に置くため、
+  // 後からチェックボックスを差し込むとキャレットがボックスの左に取り残される。
+  const li = caretChecklistLi();
+  if(!li) return;
+  const sel = window.getSelection();
+  if(!sel || !sel.isCollapsed || !sel.rangeCount) return;
+  const r = sel.getRangeAt(0);
+  if(r.startContainer === li && r.startOffset === 0 && li.firstElementChild && li.firstElementChild.tagName === "INPUT"){
+    placeCaret(li, 1);
+  }
 }
 function insertChecklist(){
   editor.focus();
