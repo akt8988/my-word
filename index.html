@@ -707,6 +707,15 @@ editor.addEventListener("keydown", e => {
   if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s"){ e.preventDefault(); persist(true); }
   if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k"){ e.preventDefault(); openLinkModal(); }
   if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f"){ e.preventDefault(); openFindBar(); }
+  if(e.key === "Backspace" && window.getSelection() && window.getSelection().isCollapsed){
+    // チェックリスト項目の先頭での Backspace は自前で処理する
+    // （素のままだとチェックボックスが消えた瞬間に fixChecklists が付け直し、項目を消せなくなる）
+    const li = caretChecklistLi();
+    if(li && caretAtLiStart(li, window.getSelection().getRangeAt(0))){
+      e.preventDefault();
+      backspaceChecklistItem(li);
+    }
+  }
   if(e.key === "Tab"){
     const cell = currentCell();
     if(cell){
@@ -2015,6 +2024,59 @@ function insertChecklist(){
   scheduleSave();
 }
 document.getElementById("checkBtn").addEventListener("mousedown", e => { e.preventDefault(); insertChecklist(); });
+function caretChecklistLi(){
+  const sel = window.getSelection();
+  if(!sel || !sel.rangeCount || !editor.contains(sel.anchorNode)) return null;
+  let el = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+  while(el && el !== editor){
+    if(el.tagName === "LI" && el.parentElement && el.parentElement.classList && el.parentElement.classList.contains("checklist")) return el;
+    el = el.parentElement;
+  }
+  return null;
+}
+function caretAtLiStart(li, range){
+  // li の中身のうち、キャレットより前にあるものがチェックボックスだけなら「先頭」
+  const r = document.createRange();
+  r.selectNodeContents(li);
+  r.setEnd(range.startContainer, range.startOffset);
+  const frag = r.cloneContents();
+  frag.querySelectorAll("input").forEach(i => i.remove());
+  return frag.textContent === "";
+}
+function backspaceChecklistItem(li){
+  const ul = li.parentElement;
+  const prev = li.previousElementSibling;
+  // チェックボックスを除いた中身（空の項目なら <br> も除く）
+  let nodes = [...li.childNodes].filter(n => !(n.nodeType === 1 && n.tagName === "INPUT"));
+  if(li.textContent === "") nodes = [];
+  if(prev){
+    // 前の項目の末尾につなげる
+    if(prev.textContent === ""){
+      const br = prev.querySelector("br");
+      if(br) br.remove();
+    }
+    const firstAdded = nodes[0] || null;
+    nodes.forEach(n => prev.appendChild(n));
+    li.remove();
+    if(firstAdded){
+      const idx = [...prev.childNodes].indexOf(firstAdded);
+      placeCaret(prev, idx);
+    }else{
+      placeCaret(prev, prev.childNodes.length);
+    }
+  }else{
+    // 先頭の項目は、リストの外へ段落として出す（通常の箇条書きと同じ動き）
+    const p = document.createElement("p");
+    nodes.forEach(n => p.appendChild(n));
+    if(!p.childNodes.length) p.innerHTML = "<br>";
+    ul.before(p);
+    li.remove();
+    placeCaret(p, 0);
+  }
+  if(ul.isConnected && !ul.querySelector("li")) ul.remove();
+  fixChecklists();
+  scheduleSave();
+}
 let fixChkRaf = 0;
 editor.addEventListener("input", () => {
   if(fixChkRaf) return;
