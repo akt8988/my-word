@@ -185,6 +185,19 @@
   #editor table.grid{width:100%; table-layout:fixed;}
   #editor table.grid td{min-height:1.2em;}
 
+  /* テキストボックス */
+  #editor .textbox{
+    border:1.5px solid #A8A294; border-radius:4px; background:#FDFCF9;
+    padding:12px 16px; margin:.7em 0;
+  }
+  #editor .textbox > :last-child{margin-bottom:0;}
+  #boxBar{
+    display:none; position:fixed; z-index:60; background:#fff; border:1px solid var(--line);
+    border-radius:10px; box-shadow:0 10px 32px rgba(0,0,0,.18); padding:6px; gap:4px;
+  }
+  #boxBar.open{display:flex;}
+  .tbtn.on{background:#DCE9E2; border-color:var(--accent); color:var(--ink);}
+
   /* 編集エリア */
   #stage{flex:1; overflow-y:auto; padding:26px 16px 60px;}
   #sheet{
@@ -265,11 +278,15 @@
     body{display:block; overflow:visible; background:#fff;}
     #main{display:block;}
     #stage{overflow:visible; padding:0;}
+    #pageWrap{zoom:1 !important;}
     #sheet{box-shadow:none; width:auto; padding:0; min-height:0;}
     #editor{min-height:0;}
     #editor .pb{border:none; margin:0;}
     #editor .pb::after{display:none;}
   }
+</style>
+<style id="pageNumCss">
+  @page{ @bottom-center{ content: counter(page); font-family:"Yu Mincho","游明朝",serif; font-size:10pt; color:#555; } }
 </style>
 </head>
 <body>
@@ -335,6 +352,18 @@
   </div>
   <div class="tsep"></div>
   <div class="tgroup">
+    <select class="tsel" id="lineSel" title="行間">
+      <option value="">行間</option>
+      <option value="1">1.0</option>
+      <option value="1.15">1.15</option>
+      <option value="1.3">1.3</option>
+      <option value="1.5">1.5</option>
+      <option value="1.7">1.7（標準）</option>
+      <option value="2">2.0</option>
+    </select>
+  </div>
+  <div class="tsep"></div>
+  <div class="tgroup">
     <button class="tbtn" id="undoBtn" title="元に戻す">↩ 戻す</button>
     <button class="tbtn" id="redoBtn" title="やり直し">↪ やり直し</button>
   </div>
@@ -345,6 +374,13 @@
     <button class="tbtn" id="linkBtn" title="リンクを挿入（Ctrl+K）">リンク</button>
     <button class="tbtn" id="findBtn" title="検索・置換（Ctrl+F）">検索</button>
     <button class="tbtn" id="tableBtn" title="表を挿入">表</button>
+    <button class="tbtn" id="textboxBtn" title="テキストボックスを挿入">テキストボックス</button>
+  </div>
+  <div class="tgroup" style="margin-left:auto">
+    <button class="tbtn" id="pageNumBtn" title="印刷と.docxにページ番号を付ける">ページ番号</button>
+    <button class="tbtn" id="zoomOutBtn" title="縮小">−</button>
+    <button class="tbtn" id="zoomLabel" title="100%に戻す">100%</button>
+    <button class="tbtn" id="zoomInBtn" title="拡大">＋</button>
   </div>
 </div>
 
@@ -372,6 +408,11 @@
   <button class="tbtn" id="tDelTableBtn">表を削除</button>
 </div>
 
+<div id="boxBar">
+  <button class="tbtn" id="boxUnwrapBtn">枠だけ外す</button>
+  <button class="tbtn" id="boxDeleteBtn">ボックスを削除</button>
+</div>
+
 <div id="main">
   <aside id="sidebar">
     <div class="side-head"><span>文書</span><button id="newDocBtn">＋ 新規</button></div>
@@ -383,6 +424,7 @@
     </div>
   </aside>
   <div id="stage">
+    <div id="pageWrap">
     <div id="ruler" aria-hidden="true">
       <div id="rulerZone">
         <div class="mk" id="mkFirst" title="1行目の開始位置"></div>
@@ -392,6 +434,7 @@
     </div>
     <div id="sheet">
       <div id="editor" contenteditable="true" spellcheck="false"></div>
+    </div>
     </div>
   </div>
 </div>
@@ -463,6 +506,11 @@ len1=val.length;len1>k;k++)item=val[k],childNode={},childNode[key]=item,lastChil
    文書は localStorage に自動保存。.docx の読み書き対応。
    ========================================================= */
 const LS_KEY = "my-word-docs-v1";
+/* 設定（ページ番号・表示倍率）：端末ごとに保持 */
+const SETTINGS_KEY = "my-word-settings-v1";
+let settings = { pageNumbers: true, zoom: 1 };
+try{ Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}")); }catch(e){}
+function saveSettings(){ try{ localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); }catch(e){} }
 const editor = document.getElementById("editor");
 const titleInp = document.getElementById("docTitle");
 const saveState = document.getElementById("saveState");
@@ -880,7 +928,14 @@ function paragraphFromBlock(el, listKind, pageBreakBefore){
   const runs = [];
   for(const child of el.childNodes) inlineRuns(child, Object.assign({}, DEFAULT_RUN), runs);
   if(!runs.length) runs.push(new D.TextRun(Object.assign({ text: "" }, DEFAULT_RUN)));
-  const opts = { children: runs, spacing: { line: 360 } };
+  // 行間は画面の computed line-height から倍率を出して反映する（240 = 1.0倍）
+  let lineVal = 408;
+  try{
+    const cs = el.ownerDocument.defaultView.getComputedStyle(el);
+    const lh = parseFloat(cs.lineHeight), fs = parseFloat(cs.fontSize);
+    if(lh > 0 && fs > 0) lineVal = Math.round(lh / fs * 240);
+  }catch(e){}
+  const opts = { children: runs, spacing: { line: lineVal } };
   if(pageBreakBefore) opts.pageBreakBefore = true;
   const tag = el.tagName;
   if(tag === "H1") opts.heading = D.HeadingLevel.HEADING_1;
@@ -906,6 +961,22 @@ function paragraphFromBlock(el, listKind, pageBreakBefore){
     }
   }catch(e){}
   return new D.Paragraph(opts);
+}
+function textboxToTable(box){
+  // テキストボックスは .docx では「罫線つきの1セル表」として書き出す（見た目が近い）
+  const paras = [];
+  const blocks = [...box.children].filter(n => /^(P|H[1-6]|DIV|UL|OL)$/.test(n.tagName));
+  if(blocks.length) for(const b of blocks) paras.push(paragraphFromBlock(b));
+  else paras.push(paragraphFromBlock(box));
+  const border = { style: "single", size: 9, color: "A8A294", space: 0 };
+  return new D.Table({
+    rows: [new D.TableRow({ children: [new D.TableCell({
+      children: paras,
+      shading: { type: D.ShadingType.CLEAR, fill: "FDFCF9" },
+    })] })],
+    width: { size: 100, type: D.WidthType.PERCENTAGE },
+    borders: { top: border, bottom: border, left: border, right: border, insideHorizontal: border, insideVertical: border },
+  });
 }
 function tableFromElement(tableEl){
   const rows = [];
@@ -941,6 +1012,7 @@ function blocksFromContainer(container){
     if(node.nodeType !== 1) continue;
     const tag = node.tagName;
     if(tag === "DIV" && node.classList.contains("pb")){ flushInline(); pendingBreak = true; }
+    else if(tag === "DIV" && node.classList.contains("textbox")){ flushInline(); pendingBreak = false; out.push(textboxToTable(node)); }
     else if(tag === "UL" || tag === "OL"){
       flushInline();
       const kind = tag === "UL" ? "ul" : "ol";
@@ -960,13 +1032,20 @@ document.getElementById("saveDocxBtn").addEventListener("click", async () => {
   try{
     const children = blocksFromContainer(editor);
     if(!children.length) children.push(new D.Paragraph({ children: [new D.TextRun("")] }));
+    const section = {
+      properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1134, bottom: 1134, left: 1134, right: 1134 } } },
+      children
+    };
+    if(settings.pageNumbers){
+      section.footers = { default: new D.Footer({ children: [new D.Paragraph({
+        alignment: D.AlignmentType.CENTER,
+        children: [new D.TextRun({ children: [D.PageNumber.CURRENT], size: 20 })]
+      })] }) };
+    }
     const docxDoc = new D.Document({
       creator: "マイWord",
       numbering: { config: [{ reference: "my-ol", levels: [{ level: 0, format: D.LevelFormat.DECIMAL, text: "%1.", alignment: D.AlignmentType.LEFT }] }] },
-      sections: [{
-        properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1134, bottom: 1134, left: 1134, right: 1134 } } },
-        children
-      }]
+      sections: [section]
     });
     const blob = await D.Packer.toBlob(docxDoc);
     const a = document.createElement("a");
@@ -1009,10 +1088,12 @@ function measureRuler(){
   const er = editor.getBoundingClientRect();
   const rr = rulerEl.getBoundingClientRect();
   if(er.width > 0){
-    pxPerMm = er.width / TEXT_W_MM;
+    // 画面の倍率（CSS zoom）を受けた見かけのpxではなく、レイアウト上のpxに直して扱う
+    const z = settings.zoom || 1;
+    pxPerMm = er.width / z / TEXT_W_MM;
     rulerEl.style.setProperty("--mm", pxPerMm + "px");
-    rulerZone.style.left = (er.left - rr.left) + "px";
-    rulerZone.style.width = er.width + "px";
+    rulerZone.style.left = ((er.left - rr.left) / z) + "px";
+    rulerZone.style.width = (er.width / z) + "px";
   }
 }
 function blockOf(node){
@@ -1152,7 +1233,7 @@ mkFirst.addEventListener("pointerdown", startMarkerDrag("first"));
 let rulerRaf = 0;
 document.addEventListener("selectionchange", () => {
   if(rulerRaf) return;
-  rulerRaf = requestAnimationFrame(() => { rulerRaf = 0; refreshRuler(); updateCharCount(); refreshTableBar(); });
+  rulerRaf = requestAnimationFrame(() => { rulerRaf = 0; refreshRuler(); updateCharCount(); refreshTableBar(); refreshBoxBar(); refreshLineSel(); });
 });
 window.addEventListener("resize", refreshRuler);
 
@@ -1520,9 +1601,135 @@ document.getElementById("tDelColBtn").addEventListener("mousedown", e => { e.pre
 document.getElementById("tDelTableBtn").addEventListener("mousedown", e => { e.preventDefault(); tableDelTable(); });
 document.getElementById("stage").addEventListener("scroll", () => { if(tableBar.classList.contains("open")) refreshTableBar(); });
 
+/* ---------- 表示倍率（ズーム） ---------- */
+const pageWrap = document.getElementById("pageWrap");
+const zoomLabel = document.getElementById("zoomLabel");
+const ZOOMS = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+function applyZoom(){
+  pageWrap.style.zoom = settings.zoom;
+  zoomLabel.textContent = Math.round(settings.zoom * 100) + "%";
+  refreshRuler();
+}
+function stepZoom(dir){
+  let i = ZOOMS.findIndex(z => Math.abs(z - settings.zoom) < 0.001);
+  if(i < 0) i = ZOOMS.indexOf(1);
+  settings.zoom = ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, i + dir))];
+  saveSettings();
+  applyZoom();
+}
+document.getElementById("zoomInBtn").addEventListener("mousedown", e => { e.preventDefault(); stepZoom(1); });
+document.getElementById("zoomOutBtn").addEventListener("mousedown", e => { e.preventDefault(); stepZoom(-1); });
+zoomLabel.addEventListener("mousedown", e => { e.preventDefault(); settings.zoom = 1; saveSettings(); applyZoom(); });
+
+/* ---------- ページ番号（印刷と .docx に付く） ---------- */
+const pageNumBtn = document.getElementById("pageNumBtn");
+function applyPageNum(){
+  pageNumBtn.classList.toggle("on", !!settings.pageNumbers);
+  const st = document.getElementById("pageNumCss");
+  if(st && st.sheet) st.sheet.disabled = !settings.pageNumbers;
+}
+pageNumBtn.addEventListener("mousedown", e => {
+  e.preventDefault();
+  settings.pageNumbers = !settings.pageNumbers;
+  saveSettings();
+  applyPageNum();
+});
+
+/* ---------- 行間 ---------- */
+const lineSel = document.getElementById("lineSel");
+function lineBlocks(){
+  const sel = window.getSelection();
+  if(!sel || !sel.rangeCount || !editor.contains(sel.anchorNode)) return [];
+  const range = sel.getRangeAt(0);
+  const all = [...editor.querySelectorAll("p, h1, h2, h3, h4, h5, h6, li, div")].filter(el => range.intersectsNode(el));
+  return all.filter(el => !all.some(o => o !== el && el.contains(o)));
+}
+lineSel.addEventListener("change", () => {
+  const v = lineSel.value;
+  if(!v) return;
+  const sel = window.getSelection();
+  if(sel && sel.rangeCount) normalizeBareInRange(sel.getRangeAt(0));
+  lineBlocks().forEach(b => { b.style.lineHeight = v; });
+  editor.focus();
+  scheduleSave();
+});
+function refreshLineSel(){
+  const blocks = lineBlocks();
+  if(!blocks.length){ lineSel.value = ""; return; }
+  const cs = getComputedStyle(blocks[0]);
+  const lh = parseFloat(cs.lineHeight), fs = parseFloat(cs.fontSize);
+  if(!lh || !fs){ lineSel.value = ""; return; }
+  const ratio = lh / fs;
+  let best = "";
+  for(const opt of ["1", "1.15", "1.3", "1.5", "1.7", "2"]){
+    if(Math.abs(parseFloat(opt) - ratio) < 0.03) best = opt;
+  }
+  lineSel.value = best;
+}
+
+/* ---------- テキストボックス ---------- */
+const boxBar = document.getElementById("boxBar");
+function currentTextBox(){
+  const sel = window.getSelection();
+  if(!sel || !sel.rangeCount || !editor.contains(sel.anchorNode)) return null;
+  let el = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+  while(el && el !== editor){ if(el.classList && el.classList.contains("textbox")) return el; el = el.parentElement; }
+  return null;
+}
+function insertTextBox(){
+  editor.focus();
+  const box = document.createElement("div");
+  box.className = "textbox";
+  box.innerHTML = "<p>テキスト</p>";
+  const blocks = currentBlocks();
+  if(blocks.length) blocks[0].after(box);
+  else{
+    const sel = window.getSelection();
+    let top = sel && sel.rangeCount ? sel.anchorNode : null;
+    while(top && top.parentElement !== editor) top = top.parentElement;
+    if(top && top.parentElement === editor) top.after(box); else editor.appendChild(box);
+  }
+  const p = box.querySelector("p");
+  const range = document.createRange();
+  range.setStart(p.firstChild, 0);
+  range.setEnd(p.firstChild, p.firstChild.length);
+  const sel2 = window.getSelection();
+  sel2.removeAllRanges(); sel2.addRange(range);
+  scheduleSave();
+}
+function refreshBoxBar(){
+  const box = currentTextBox();
+  if(!box){ boxBar.classList.remove("open"); return; }
+  const rect = box.getBoundingClientRect();
+  boxBar.classList.add("open");
+  const barH = boxBar.offsetHeight || 40;
+  let top = rect.top - barH - 6;
+  if(top < 4) top = rect.bottom + 6;
+  boxBar.style.left = Math.max(4, rect.left) + "px";
+  boxBar.style.top = top + "px";
+}
+document.getElementById("textboxBtn").addEventListener("mousedown", e => { e.preventDefault(); insertTextBox(); });
+document.getElementById("boxUnwrapBtn").addEventListener("mousedown", e => {
+  e.preventDefault();
+  const box = currentTextBox(); if(!box) return;
+  box.replaceWith(...box.childNodes);
+  boxBar.classList.remove("open");
+  scheduleSave();
+});
+document.getElementById("boxDeleteBtn").addEventListener("mousedown", e => {
+  e.preventDefault();
+  const box = currentTextBox(); if(!box) return;
+  box.remove();
+  boxBar.classList.remove("open");
+  scheduleSave();
+});
+document.getElementById("stage").addEventListener("scroll", () => { if(boxBar.classList.contains("open")) refreshBoxBar(); });
+
 /* ---------- 起動 ---------- */
 loadStore();
 openDoc(currentId, true);
+applyZoom();
+applyPageNum();
 refreshRuler();
 </script>
 <script>
