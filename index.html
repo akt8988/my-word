@@ -613,6 +613,22 @@ function loadStore(){
 let saveTimer = null;
 let findHits = []; // 検索ハイライト（保存データには含めない）
 let pageDirty = false; // 用紙・余白が変わったかどうか（persist の更新判定用）
+/* 元に戻す／やり直しの履歴（文書ごと）。ブラウザ標準の undo は
+   表・改ページ等のプログラム挿入を戻せないため、保存時のスナップショットで自前管理する */
+const historyMap = new Map();
+let applyingHistory = false;
+function histOf(id){
+  if(!historyMap.has(id)) historyMap.set(id, { undo: [], redo: [] });
+  return historyMap.get(id);
+}
+function pushHistory(id, html){
+  const h = histOf(id);
+  if(h.undo.length && h.undo[h.undo.length - 1] === html) return;
+  h.undo.push(html);
+  const cap = html.length > 3000000 ? 10 : 60;
+  while(h.undo.length > cap) h.undo.shift();
+  h.redo.length = 0;
+}
 function persist(showState){
   const doc = docs.find(d => d.id === currentId);
   if(doc){
@@ -627,6 +643,8 @@ function persist(showState){
     // 内容が変わったときだけ updated を進める（開いただけ・切り替えただけでは進めない。
     // updated は同期の新旧判定に使うため、無変更の保存で進むと他の端末の編集を上書きしてしまう）
     if(doc.html !== newHtml || doc.title !== newTitle || pageDirty){
+      // 内容が変わるときは、変更前の HTML を「元に戻す」履歴に積む
+      if(doc.html !== newHtml && !applyingHistory) pushHistory(doc.id, doc.html);
       doc.html = newHtml; doc.title = newTitle; doc.updated = Date.now();
       pageDirty = false;
     }
@@ -707,6 +725,10 @@ editor.addEventListener("keydown", e => {
   if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s"){ e.preventDefault(); persist(true); }
   if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k"){ e.preventDefault(); openLinkModal(); }
   if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f"){ e.preventDefault(); openFindBar(); }
+  if((e.ctrlKey || e.metaKey) && !e.isComposing && e.key.toLowerCase() === "z" && !e.shiftKey){ e.preventDefault(); doUndo(); }
+  if((e.ctrlKey || e.metaKey) && !e.isComposing && (e.key.toLowerCase() === "y" || (e.key.toLowerCase() === "z" && e.shiftKey))){ e.preventDefault(); doRedo(); }
+  if(e.key === "Backspace" && window.getSelection() && window.getSelection().isCollapsed && backspaceAtPageBreak()){ e.preventDefault(); return; }
+  if(e.key === "Delete" && window.getSelection() && window.getSelection().isCollapsed && deleteAtPageBreak()){ e.preventDefault(); return; }
   if(e.key === "Backspace" && window.getSelection() && window.getSelection().isCollapsed){
     // リスト項目の先頭での Backspace のうち、ブラウザの標準動作が壊れるケースを自前で処理する
     // ・チェックリスト：チェックボックスが消えた瞬間に付け直されて項目が消せない
@@ -764,6 +786,7 @@ function warpToNextPage(nextBlock){
   });
 }
 function insertPageBreak(){
+  persist(false); // 操作前の状態を履歴に残す（1操作=1 undo単位にする）
   const sel = window.getSelection();
   if(!sel || !sel.rangeCount) return;
   const range = sel.getRangeAt(0);
@@ -831,6 +854,7 @@ function insertImageFile(file){
   img.src = url;
 }
 function insertImageAtCaret(dataUrl, w, h){
+  persist(false);
   editor.focus();
   const el = document.createElement("img");
   el.src = dataUrl;
@@ -892,8 +916,8 @@ document.getElementById("ulBtn").addEventListener("mousedown", e => { e.preventD
 document.getElementById("olBtn").addEventListener("mousedown", e => { e.preventDefault(); cmd("insertOrderedList"); });
 document.getElementById("indentBtn").addEventListener("mousedown", e => { e.preventDefault(); cmd("indent"); });
 document.getElementById("outdentBtn").addEventListener("mousedown", e => { e.preventDefault(); cmd("outdent"); });
-document.getElementById("undoBtn").addEventListener("mousedown", e => { e.preventDefault(); cmd("undo"); });
-document.getElementById("redoBtn").addEventListener("mousedown", e => { e.preventDefault(); cmd("redo"); });
+document.getElementById("undoBtn").addEventListener("mousedown", e => { e.preventDefault(); doUndo(); });
+document.getElementById("redoBtn").addEventListener("mousedown", e => { e.preventDefault(); doRedo(); });
 document.getElementById("styleSel").addEventListener("change", e => { cmd("formatBlock", e.target.value); });
 document.getElementById("fontSel").addEventListener("change", e => { cmd("fontName", e.target.value); });
 document.getElementById("sizeSel").addEventListener("change", e => {
@@ -1440,6 +1464,7 @@ function normalizeUrl(u){
   return "";
 }
 document.getElementById("linkGoBtn").addEventListener("click", () => {
+  persist(false);
   const url = normalizeUrl(linkUrlInp.value);
   if(!url){ linkError.textContent = "URLは http://〜 または example.com の形で入れてください"; return; }
   const text = linkTextInp.value || url;
@@ -1464,6 +1489,7 @@ document.getElementById("linkGoBtn").addEventListener("click", () => {
   scheduleSave();
 });
 linkRemoveBtn.addEventListener("click", () => {
+  persist(false);
   if(linkAnchorEl && editor.contains(linkAnchorEl)) linkAnchorEl.replaceWith(...linkAnchorEl.childNodes);
   linkModal.classList.remove("open");
   editor.focus();
@@ -1648,6 +1674,7 @@ document.addEventListener("mousedown", e => {
   if(tablePicker.classList.contains("open") && !tablePicker.contains(e.target) && e.target.id !== "tableBtn") closeTablePicker();
 });
 function insertTable(cols, rows){
+  persist(false);
   editor.focus();
   const table = document.createElement("table");
   table.className = "grid";
@@ -1698,6 +1725,7 @@ function refreshTableBar(){
   tableBar.style.top = top + "px";
 }
 function tableAddRow(){
+  persist(false);
   const cell = currentCell(); if(!cell) return;
   const tr = cell.parentElement;
   const n = tr.children.length;
@@ -1708,6 +1736,7 @@ function tableAddRow(){
   scheduleSave(); refreshTableBar();
 }
 function tableAddCol(){
+  persist(false);
   const cell = currentCell(); if(!cell) return;
   const idx = [...cell.parentElement.children].indexOf(cell);
   const table = cell.closest("table");
@@ -1720,6 +1749,7 @@ function tableAddCol(){
   scheduleSave(); refreshTableBar();
 }
 function tableDelRow(){
+  persist(false);
   const cell = currentCell(); if(!cell) return;
   const table = cell.closest("table");
   const tr = cell.parentElement;
@@ -1730,15 +1760,20 @@ function tableDelRow(){
   scheduleSave(); refreshTableBar();
 }
 function tableDelCol(){
+  persist(false);
   const cell = currentCell(); if(!cell) return;
-  const idx = [...cell.parentElement.children].indexOf(cell);
+  const row = cell.parentElement;
+  const idx = [...row.children].indexOf(cell);
   const table = cell.closest("table");
-  if(cell.parentElement.children.length <= 1) return;
+  if(row.children.length <= 1) return;
   table.querySelectorAll("tr").forEach(tr => { if(tr.children[idx]) tr.children[idx].remove(); });
-  const row = table.querySelectorAll("tr")[0];
+  // 消した列の位置に残ったセルへキャレットを移す（自分のセルが消えてキャレットが迷子にならないように）
+  const target = row.children[Math.min(idx, row.children.length - 1)];
+  if(target) placeCaret(target, 0);
   scheduleSave(); refreshTableBar();
 }
 function tableDelTable(){
+  persist(false);
   const cell = currentCell(); if(!cell) return;
   const table = cell.closest("table");
   const next = table.nextElementSibling;
@@ -1794,10 +1829,11 @@ function lineBlocks(){
   const sel = window.getSelection();
   if(!sel || !sel.rangeCount || !editor.contains(sel.anchorNode)) return [];
   const range = sel.getRangeAt(0);
-  const all = [...editor.querySelectorAll("p, h1, h2, h3, h4, h5, h6, li, div")].filter(el => range.intersectsNode(el));
+  const all = [...editor.querySelectorAll("p, h1, h2, h3, h4, h5, h6, li, div, td, th")].filter(el => range.intersectsNode(el));
   return all.filter(el => !all.some(o => o !== el && el.contains(o)));
 }
 lineSel.addEventListener("change", () => {
+  persist(false);
   const v = lineSel.value;
   if(!v) return;
   const sel = window.getSelection();
@@ -1830,6 +1866,7 @@ function currentTextBox(){
   return null;
 }
 function insertTextBox(){
+  persist(false);
   editor.focus();
   const box = document.createElement("div");
   box.className = "textbox";
@@ -1863,6 +1900,7 @@ function refreshBoxBar(){
 }
 document.getElementById("textboxBtn").addEventListener("mousedown", e => { e.preventDefault(); insertTextBox(); });
 document.getElementById("boxUnwrapBtn").addEventListener("mousedown", e => {
+  persist(false);
   e.preventDefault();
   const box = currentTextBox(); if(!box) return;
   box.replaceWith(...box.childNodes);
@@ -1870,6 +1908,7 @@ document.getElementById("boxUnwrapBtn").addEventListener("mousedown", e => {
   scheduleSave();
 });
 document.getElementById("boxDeleteBtn").addEventListener("mousedown", e => {
+  persist(false);
   e.preventDefault();
   const box = currentTextBox(); if(!box) return;
   box.remove();
@@ -2031,6 +2070,7 @@ function nudgeCaretPastCheckbox(){
   }
 }
 function insertChecklist(){
+  persist(false);
   editor.focus();
   const ul = document.createElement("ul");
   ul.className = "checklist";
@@ -2076,6 +2116,7 @@ function placeCaretEnd(el){
   placeCaret(el, kids.length);
 }
 function backspaceFirstListItem(li){
+  persist(false);
   // リストの先頭項目の Backspace：上の段落があればそこへつなげ、無ければ段落として外へ出す。
   // ブラウザ標準だと「上の空白行だけ消えて行頭記号が残る」ため自前で処理する。
   const list = li.parentElement;
@@ -2117,6 +2158,7 @@ function caretAtLiStart(li, range){
   return frag.textContent === "";
 }
 function backspaceChecklistItem(li){
+  persist(false);
   const ul = li.parentElement;
   const prev = li.previousElementSibling;
   // チェックボックスを除いた中身（空の項目なら <br> も除く）
@@ -2161,6 +2203,133 @@ editor.addEventListener("change", e => {
     scheduleSave();
   }
 });
+
+/* ---------- 元に戻す／やり直し ---------- */
+function caretTextOffset(){
+  const sel = window.getSelection();
+  if(!sel || !sel.rangeCount || !editor.contains(sel.anchorNode)) return -1;
+  const r = document.createRange();
+  r.selectNodeContents(editor);
+  r.setEnd(sel.anchorNode, sel.anchorOffset);
+  return r.toString().length;
+}
+function restoreCaretByOffset(off){
+  if(off < 0){ editor.focus(); return; }
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  let n, acc = 0;
+  while((n = walker.nextNode())){
+    if(acc + n.length >= off){ placeCaret(n, off - acc); return; }
+    acc += n.length;
+  }
+  const blocks = editor.querySelectorAll("p, h1, h2, h3, li, td");
+  const last = blocks.length ? blocks[blocks.length - 1] : editor;
+  placeCaretEnd(last);
+}
+function applyHistory(html){
+  applyingHistory = true;
+  const off = caretTextOffset();
+  editor.innerHTML = html;
+  fixChecklists();
+  layoutPages();
+  updateCharCount();
+  restoreCaretByOffset(off < 0 ? -1 : Math.min(off, editor.textContent.length));
+  persist(true);
+  applyingHistory = false;
+}
+function doUndo(){
+  persist(false); // 保留中の変更を履歴に積んでから戻る
+  const doc = currentDoc(); if(!doc) return;
+  const h = histOf(doc.id);
+  if(!h.undo.length) return;
+  const prev = h.undo.pop();
+  h.redo.push(doc.html);
+  applyHistory(prev);
+}
+function doRedo(){
+  persist(false);
+  const doc = currentDoc(); if(!doc) return;
+  const h = histOf(doc.id);
+  if(!h.redo.length) return;
+  const next = h.redo.pop();
+  h.undo.push(doc.html);
+  applyHistory(next);
+}
+
+/* ---------- 改ページの削除（Backspace / Delete） ---------- */
+function topBlockOf(node){
+  let el = node && node.nodeType === 1 ? node : node && node.parentElement;
+  while(el && el.parentElement !== editor) el = el.parentElement;
+  return el && el.parentElement === editor ? el : null;
+}
+function caretAtBlockStart(block, range){
+  const r = document.createRange();
+  r.selectNodeContents(block);
+  r.setEnd(range.startContainer, range.startOffset);
+  return r.cloneContents().textContent === "";
+}
+function caretAtBlockEnd(block, range){
+  const r = document.createRange();
+  r.selectNodeContents(block);
+  r.setStart(range.endContainer, range.endOffset);
+  return r.cloneContents().textContent === "";
+}
+function isTextBlock(el){
+  return el && /^(P|H[1-6]|DIV)$/.test(el.tagName) && !el.classList.contains("textbox") && !el.classList.contains("pb");
+}
+function backspaceAtPageBreak(){
+  const sel = window.getSelection();
+  if(!sel || !sel.isCollapsed || !sel.rangeCount) return false;
+  const range = sel.getRangeAt(0);
+  if(!editor.contains(range.startContainer)) return false;
+  const top = topBlockOf(range.startContainer);
+  if(!top) return false;
+  const prev = top.previousElementSibling;
+  if(!prev || !prev.classList.contains("pb")) return false;
+  if(!caretAtBlockStart(top, range)) return false;
+  persist(false);
+  const before = prev.previousElementSibling;
+  const mergeable = isTextBlock(before) && isTextBlock(top);
+  prev.remove();
+  if(mergeable){
+    let nodes = [...top.childNodes];
+    if(top.textContent === "") nodes = [];
+    if(before.textContent === ""){ const br = before.querySelector("br"); if(br) br.remove(); }
+    const junction = before.childNodes.length;
+    nodes.forEach(n => before.appendChild(n));
+    top.remove();
+    if(nodes.length) placeCaret(before, junction); else placeCaretEnd(before);
+  }
+  layoutPages();
+  scheduleSave();
+  return true;
+}
+function deleteAtPageBreak(){
+  const sel = window.getSelection();
+  if(!sel || !sel.isCollapsed || !sel.rangeCount) return false;
+  const range = sel.getRangeAt(0);
+  if(!editor.contains(range.startContainer)) return false;
+  const top = topBlockOf(range.startContainer);
+  if(!top) return false;
+  const next = top.nextElementSibling;
+  if(!next || !next.classList.contains("pb")) return false;
+  if(!caretAtBlockEnd(top, range)) return false;
+  persist(false);
+  const after = next.nextElementSibling;
+  const mergeable = isTextBlock(top) && isTextBlock(after);
+  next.remove();
+  if(mergeable){
+    let nodes = [...after.childNodes];
+    if(after.textContent === "") nodes = [];
+    if(top.textContent === ""){ const br = top.querySelector("br"); if(br) br.remove(); }
+    const junction = top.childNodes.length;
+    nodes.forEach(n => top.appendChild(n));
+    after.remove();
+    if(nodes.length) placeCaret(top, junction); else placeCaretEnd(top);
+  }
+  layoutPages();
+  scheduleSave();
+  return true;
+}
 
 /* ---------- 起動 ---------- */
 loadStore();
