@@ -31,6 +31,7 @@
   #docTitle:hover{border-color:var(--line);}
   #docTitle:focus{border-color:var(--accent); outline:none; background:#fff;}
   #saveState{font-size:11px; color:var(--muted); letter-spacing:.05em; white-space:nowrap;}
+  #charCount{font-size:11px; color:var(--muted); letter-spacing:.05em; white-space:nowrap;}
   .spacer{flex:1;}
 
   /* ===== ツールバー ===== */
@@ -120,6 +121,69 @@
     border:1px solid var(--line); background:#fff; color:var(--ink);
   }
   #passModal .row button.go{background:var(--accent); border-color:var(--accent); color:#fff;}
+
+  /* リンク用モーダル（passModal と同じ見た目） */
+  #linkModal{
+    position:fixed; inset:0; background:rgba(40,38,32,.45); display:none;
+    align-items:center; justify-content:center; z-index:50;
+  }
+  #linkModal.open{display:flex;}
+  #linkModal .box{
+    background:#fff; border-radius:12px; padding:22px 24px; width:min(420px, 92vw);
+    box-shadow:0 12px 40px rgba(0,0,0,.25);
+  }
+  #linkModal h2{font-family:"Yu Mincho","游明朝",serif; font-size:16px; margin-bottom:10px;}
+  #linkModal label{display:block; font-size:12px; color:var(--muted); margin-bottom:10px;}
+  #linkModal input{
+    font:inherit; font-size:14px; width:100%; border:1px solid var(--line); border-radius:8px;
+    padding:8px 10px; margin-top:4px; color:var(--ink);
+  }
+  #linkModal input:focus{border-color:var(--accent); outline:none;}
+  #linkError{font-size:12px; color:#B3261E; min-height:16px; margin-bottom:8px;}
+  #linkModal .row{display:flex; gap:8px; justify-content:flex-end;}
+  #linkModal .row button{
+    font:inherit; font-size:13px; border-radius:8px; padding:7px 16px; cursor:pointer;
+    border:1px solid var(--line); background:#fff; color:var(--ink);
+  }
+  #linkModal .row button.go{background:var(--accent); border-color:var(--accent); color:#fff;}
+  #linkRemoveBtn{margin-right:auto;}
+
+  /* 検索・置換バー */
+  #findBar{
+    display:none; align-items:center; gap:6px; padding:6px 12px;
+    background:#fff; border-bottom:1px solid var(--line); flex-wrap:wrap;
+  }
+  #findBar.open{display:flex;}
+  #findBar input{
+    font:inherit; font-size:13px; border:1px solid var(--line); border-radius:7px;
+    padding:5px 9px; width:170px; color:var(--ink);
+  }
+  #findBar input:focus{border-color:var(--accent); outline:none;}
+  #findCount{font-size:12px; color:var(--muted); min-width:64px;}
+  #editor .find-hit{background:#FFE58A; border-radius:2px;}
+  #editor .find-hit.current{background:#FFB74D; outline:1px solid #E08E00;}
+
+  /* 表の挿入ピッカー */
+  #tablePicker{
+    display:none; position:fixed; z-index:60; background:#fff; border:1px solid var(--line);
+    border-radius:10px; box-shadow:0 10px 32px rgba(0,0,0,.18); padding:10px;
+  }
+  #tablePicker.open{display:block;}
+  #tableGrid{display:grid; grid-template-columns:repeat(8, 22px); gap:3px;}
+  #tableGrid .cell{width:22px; height:22px; border:1px solid var(--line); border-radius:3px; background:#fff; cursor:pointer;}
+  #tableGrid .cell.on{background:#DCE9E2; border-color:var(--accent);}
+  #tablePickerLabel{font-size:12px; color:var(--muted); text-align:center; margin-top:8px;}
+
+  /* 表の編集バー */
+  #tableBar{
+    display:none; position:fixed; z-index:60; background:#fff; border:1px solid var(--line);
+    border-radius:10px; box-shadow:0 10px 32px rgba(0,0,0,.18); padding:6px; gap:4px;
+  }
+  #tableBar.open{display:flex;}
+
+  /* 挿入した表 */
+  #editor table.grid{width:100%; table-layout:fixed;}
+  #editor table.grid td{min-height:1.2em;}
 
   /* 編集エリア */
   #stage{flex:1; overflow-y:auto; padding:26px 16px 60px;}
@@ -214,6 +278,7 @@
   <div class="logo">マイWord<small>MY WORD</small></div>
   <input id="docTitle" type="text" value="無題の文書" aria-label="文書名">
   <span id="saveState">保存しました</span>
+  <span id="charCount" title="文字数（空白・改行を除く）"></span>
   <div class="spacer"></div>
   <button class="tbtn primary" id="openBtn">開く（.docx）</button>
   <button class="tbtn primary" id="saveDocxBtn">.docxで保存</button>
@@ -277,7 +342,34 @@
   <div class="tgroup">
     <button class="tbtn" id="imgBtn" title="画像を挿入（貼り付けでも入ります）">画像</button>
     <input type="file" id="imgInput" accept="image/*" multiple hidden>
+    <button class="tbtn" id="linkBtn" title="リンクを挿入（Ctrl+K）">リンク</button>
+    <button class="tbtn" id="findBtn" title="検索・置換（Ctrl+F）">検索</button>
+    <button class="tbtn" id="tableBtn" title="表を挿入">表</button>
   </div>
+</div>
+
+<div id="findBar">
+  <input id="findInput" type="text" placeholder="検索" aria-label="検索">
+  <span id="findCount"></span>
+  <button class="tbtn" id="findPrevBtn" title="前へ">↑</button>
+  <button class="tbtn" id="findNextBtn" title="次へ">↓</button>
+  <input id="replaceInput" type="text" placeholder="置換" aria-label="置換">
+  <button class="tbtn" id="replaceBtn">置換</button>
+  <button class="tbtn" id="replaceAllBtn">すべて置換</button>
+  <button class="tbtn" id="findCloseBtn" title="閉じる">✕</button>
+</div>
+
+<div id="tablePicker">
+  <div id="tableGrid"></div>
+  <div id="tablePickerLabel">表を挿入</div>
+</div>
+
+<div id="tableBar">
+  <button class="tbtn" id="tAddRowBtn">行を追加</button>
+  <button class="tbtn" id="tAddColBtn">列を追加</button>
+  <button class="tbtn" id="tDelRowBtn">行を削除</button>
+  <button class="tbtn" id="tDelColBtn">列を削除</button>
+  <button class="tbtn" id="tDelTableBtn">表を削除</button>
 </div>
 
 <div id="main">
@@ -300,6 +392,20 @@
     </div>
     <div id="sheet">
       <div id="editor" contenteditable="true" spellcheck="false"></div>
+    </div>
+  </div>
+</div>
+
+<div id="linkModal" role="dialog" aria-modal="true">
+  <div class="box">
+    <h2>リンク</h2>
+    <label>URL<input id="linkUrl" type="text" placeholder="https://example.com"></label>
+    <label>表示テキスト<input id="linkText" type="text" placeholder="（空欄ならURLをそのまま表示）"></label>
+    <div id="linkError"></div>
+    <div class="row">
+      <button id="linkRemoveBtn">リンクを外す</button>
+      <button id="linkCancelBtn">キャンセル</button>
+      <button id="linkGoBtn" class="go">適用する</button>
     </div>
   </div>
 </div>
@@ -384,10 +490,17 @@ function loadStore(){
   if(!docs.some(d => d.id === currentId)) currentId = docs[0].id;
 }
 let saveTimer = null;
+let findHits = []; // 検索ハイライト（保存データには含めない）
 function persist(showState){
   const doc = docs.find(d => d.id === currentId);
   if(doc){
-    const newHtml = editor.innerHTML;
+    let newHtml = editor.innerHTML;
+    if(findHits.length){
+      // 検索ハイライトの span は保存しない（複製側で外してから読む）
+      const clone = editor.cloneNode(true);
+      clone.querySelectorAll("span.find-hit").forEach(s => s.replaceWith(...s.childNodes));
+      newHtml = clone.innerHTML;
+    }
     const newTitle = titleInp.value || "無題の文書";
     // 内容が変わったときだけ updated を進める（開いただけ・切り替えただけでは進めない。
     // updated は同期の新旧判定に使うため、無変更の保存で進むと他の端末の編集を上書きしてしまう）
@@ -439,7 +552,22 @@ function openDoc(id, skipSave){
   editor.innerHTML = doc.html || "<p></p>";
   persist(true);
   editor.focus();
+  updateCharCount();
 }
+
+/* ---------- 文字数カウント（空白・改行を除く） ---------- */
+const charCountEl = document.getElementById("charCount");
+function updateCharCount(){
+  const count = (editor.textContent || "").replace(/[\s\u3000]/g, "").length;
+  let s = count.toLocaleString("ja-JP") + "字";
+  const sel = window.getSelection();
+  if(sel && sel.rangeCount && !sel.isCollapsed && editor.contains(sel.anchorNode)){
+    const n = sel.toString().replace(/[\s\u3000]/g, "").length;
+    if(n) s += "（選択中 " + n.toLocaleString("ja-JP") + "字）";
+  }
+  charCountEl.textContent = s;
+}
+editor.addEventListener("input", updateCharCount);
 document.getElementById("newDocBtn").addEventListener("click", () => {
   const doc = { id: uid(), title: "無題の文書", html: "<p></p>", updated: Date.now() };
   docs.push(doc);
@@ -451,6 +579,30 @@ editor.addEventListener("input", scheduleSave);
 editor.addEventListener("keydown", e => {
   if((e.ctrlKey || e.metaKey) && e.key === "Enter"){ e.preventDefault(); insertPageBreak(); }
   if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s"){ e.preventDefault(); persist(true); }
+  if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k"){ e.preventDefault(); openLinkModal(); }
+  if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f"){ e.preventDefault(); openFindBar(); }
+  if(e.key === "Tab"){
+    const cell = currentCell();
+    if(cell){
+      e.preventDefault();
+      const table = cell.closest("table");
+      const cells = [...table.querySelectorAll("td, th")];
+      const idx = cells.indexOf(cell);
+      let target = idx + (e.shiftKey ? -1 : 1);
+      if(target >= cells.length && !e.shiftKey){
+        // 最後のセルで Tab → 行を足してそこへ移動
+        const tr = cell.parentElement;
+        const ntr = document.createElement("tr");
+        for(let i = 0; i < tr.children.length; i++){ const td = document.createElement("td"); td.innerHTML = "<br>"; ntr.appendChild(td); }
+        tr.after(ntr);
+        target = cells.length;
+        placeCaret(ntr.children[0], 0);
+        scheduleSave();
+      }else if(target >= 0 && target < cells.length){
+        placeCaret(cells[target], 0);
+      }
+    }
+  }
 });
 
 /* ---------- 改ページ（Ctrl / Cmd + Enter） ---------- */
@@ -697,6 +849,19 @@ function inlineRuns(node, props, out){
   if(node.getAttribute && node.getAttribute("color")){
     const c = rgbToHex(node.getAttribute("color"));
     if(c) p.color = c;
+  }
+  if(tag === "A"){
+    // リンクは .docx でも本物のハイパーリンクにする
+    const href = node.getAttribute("href") || "";
+    const sub = [];
+    for(const child of node.childNodes) inlineRuns(child, p, sub);
+    if(sub.length && /^(https?:\/\/|mailto:)/i.test(href)){
+      try{ out.push(new D.ExternalHyperlink({ children: sub, link: href })); }
+      catch(e){ for(const r of sub) out.push(r); }
+    }else{
+      for(const r of sub) out.push(r);
+    }
+    return;
   }
   for(const child of node.childNodes) inlineRuns(child, p, out);
 }
@@ -987,9 +1152,373 @@ mkFirst.addEventListener("pointerdown", startMarkerDrag("first"));
 let rulerRaf = 0;
 document.addEventListener("selectionchange", () => {
   if(rulerRaf) return;
-  rulerRaf = requestAnimationFrame(() => { rulerRaf = 0; refreshRuler(); });
+  rulerRaf = requestAnimationFrame(() => { rulerRaf = 0; refreshRuler(); updateCharCount(); refreshTableBar(); });
 });
 window.addEventListener("resize", refreshRuler);
+
+/* ---------- リンク ---------- */
+const linkModal = document.getElementById("linkModal");
+const linkUrlInp = document.getElementById("linkUrl");
+const linkTextInp = document.getElementById("linkText");
+const linkError = document.getElementById("linkError");
+const linkRemoveBtn = document.getElementById("linkRemoveBtn");
+let linkSavedRange = null;
+let linkAnchorEl = null;
+function findAnchor(node){
+  let el = node && node.nodeType === 1 ? node : node && node.parentElement;
+  while(el && el !== editor){ if(el.tagName === "A") return el; el = el.parentElement; }
+  return null;
+}
+function openLinkModal(){
+  let sel = window.getSelection();
+  if(!sel || !sel.rangeCount || !editor.contains(sel.anchorNode)){
+    editor.focus();
+    sel = window.getSelection();
+  }
+  linkSavedRange = sel && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+  linkAnchorEl = linkSavedRange ? findAnchor(linkSavedRange.startContainer) : null;
+  linkError.textContent = "";
+  if(linkAnchorEl){
+    linkUrlInp.value = linkAnchorEl.getAttribute("href") || "";
+    linkTextInp.value = linkAnchorEl.textContent || "";
+    linkRemoveBtn.style.display = "";
+  }else{
+    linkUrlInp.value = "";
+    linkTextInp.value = linkSavedRange && !linkSavedRange.collapsed ? linkSavedRange.toString() : "";
+    linkRemoveBtn.style.display = "none";
+  }
+  linkModal.classList.add("open");
+  setTimeout(() => { linkUrlInp.focus(); linkUrlInp.select(); }, 30);
+}
+function closeLinkModal(){
+  linkModal.classList.remove("open");
+  editor.focus();
+  if(linkSavedRange){
+    const sel = window.getSelection();
+    sel.removeAllRanges(); sel.addRange(linkSavedRange);
+  }
+}
+function normalizeUrl(u){
+  u = (u || "").trim();
+  if(!u) return "";
+  if(/^(https?:\/\/|mailto:)/i.test(u)) return u;
+  if(/^[\w.-]+\.[a-z]{2,}([/?#].*)?$/i.test(u)) return "https://" + u;
+  return "";
+}
+document.getElementById("linkGoBtn").addEventListener("click", () => {
+  const url = normalizeUrl(linkUrlInp.value);
+  if(!url){ linkError.textContent = "URLは http://〜 または example.com の形で入れてください"; return; }
+  const text = linkTextInp.value || url;
+  editor.focus();
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  const a = document.createElement("a");
+  a.href = url; a.textContent = text;
+  if(linkAnchorEl && editor.contains(linkAnchorEl)){
+    linkAnchorEl.replaceWith(a);
+  }else if(linkSavedRange){
+    sel.addRange(linkSavedRange);
+    const range = sel.getRangeAt(0);
+    range.deleteContents();
+    range.insertNode(a);
+  }else{
+    editor.appendChild(a);
+  }
+  const r = document.createRange(); r.setStartAfter(a); r.collapse(true);
+  sel.removeAllRanges(); sel.addRange(r);
+  linkModal.classList.remove("open");
+  scheduleSave();
+});
+linkRemoveBtn.addEventListener("click", () => {
+  if(linkAnchorEl && editor.contains(linkAnchorEl)) linkAnchorEl.replaceWith(...linkAnchorEl.childNodes);
+  linkModal.classList.remove("open");
+  editor.focus();
+  scheduleSave();
+});
+document.getElementById("linkCancelBtn").addEventListener("click", closeLinkModal);
+linkModal.addEventListener("keydown", e => {
+  if(e.key === "Enter"){ e.preventDefault(); document.getElementById("linkGoBtn").click(); }
+  if(e.key === "Escape"){ e.preventDefault(); closeLinkModal(); }
+});
+document.getElementById("linkBtn").addEventListener("mousedown", e => { e.preventDefault(); openLinkModal(); });
+editor.addEventListener("click", e => {
+  const a = findAnchor(e.target);
+  if(a && (e.ctrlKey || e.metaKey)){ e.preventDefault(); window.open(a.href, "_blank", "noopener"); }
+});
+
+/* ---------- 検索・置換 ----------
+   マッチはテキストノード単位（書式をまたぐマッチは対象外）。
+   ハイライトは span.find-hit で、保存時には persist 側で除去される。 */
+const findBar = document.getElementById("findBar");
+const findInput = document.getElementById("findInput");
+const replaceInput = document.getElementById("replaceInput");
+const findCountEl = document.getElementById("findCount");
+let findIdx = -1;
+function openFindBar(){
+  findBar.classList.add("open");
+  const sel = window.getSelection();
+  if(sel && !sel.isCollapsed && editor.contains(sel.anchorNode) && sel.toString().trim()) findInput.value = sel.toString();
+  setTimeout(() => { findInput.focus(); findInput.select(); }, 20);
+  runFind();
+}
+function closeFindBar(){
+  clearFindHits();
+  findBar.classList.remove("open");
+  editor.focus();
+}
+function clearFindHits(){
+  editor.querySelectorAll("span.find-hit").forEach(s => s.replaceWith(...s.childNodes));
+  editor.normalize();
+  findHits = [];
+  findIdx = -1;
+  findCountEl.textContent = "";
+}
+function collectMatches(q){
+  const matches = [];
+  if(!q) return matches;
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  const ql = q.toLowerCase();
+  let n;
+  while((n = walker.nextNode())){
+    const hay = n.textContent.toLowerCase();
+    let i = 0;
+    while((i = hay.indexOf(ql, i)) !== -1){ matches.push({ node: n, start: i, end: i + q.length }); i += q.length; }
+  }
+  return matches;
+}
+function runFind(activateIdx){
+  clearFindHits();
+  const q = findInput.value;
+  if(!q) return;
+  const matches = collectMatches(q);
+  const spans = [];
+  for(let k = matches.length - 1; k >= 0; k--){
+    const m = matches[k];
+    if(!editor.contains(m.node)) continue;
+    const range = document.createRange();
+    range.setStart(m.node, m.start);
+    range.setEnd(m.node, m.end);
+    const span = document.createElement("span");
+    span.className = "find-hit";
+    try{ range.surroundContents(span); spans.unshift(span); }catch(e){}
+  }
+  findHits = spans;
+  if(findHits.length){
+    findIdx = Math.min(activateIdx == null ? 0 : activateIdx, findHits.length - 1);
+    activateHit(findIdx);
+  }else{
+    findCountEl.textContent = "0件";
+  }
+}
+function activateHit(i){
+  findHits.forEach(s => s.classList.remove("current"));
+  const s = findHits[i];
+  if(!s) return;
+  s.classList.add("current");
+  s.scrollIntoView({ block: "center", behavior: "smooth" });
+  const r = document.createRange();
+  r.selectNodeContents(s);
+  const sel = window.getSelection();
+  sel.removeAllRanges(); sel.addRange(r);
+  findCountEl.textContent = (i + 1) + " / " + findHits.length + " 件";
+}
+function findStep(dir){
+  if(!findHits.length){ runFind(); return; }
+  findIdx = (findIdx + dir + findHits.length) % findHits.length;
+  activateHit(findIdx);
+}
+function doReplace(){
+  const cur = findHits[findIdx];
+  if(!cur || !editor.contains(cur)) return;
+  const pos = findIdx;
+  cur.replaceWith(document.createTextNode(replaceInput.value));
+  editor.normalize();
+  scheduleSave();
+  runFind(pos);
+}
+function doReplaceAll(){
+  const q = findInput.value;
+  if(!q) return;
+  const matches = collectMatches(q);
+  if(!matches.length){ findCountEl.textContent = "0件"; return; }
+  const rep = replaceInput.value;
+  for(let k = matches.length - 1; k >= 0; k--){
+    const m = matches[k];
+    if(!editor.contains(m.node)) continue;
+    const t = m.node.textContent;
+    m.node.textContent = t.slice(0, m.start) + rep + t.slice(m.end);
+  }
+  clearFindHits();
+  findCountEl.textContent = matches.length + "件を置換しました";
+  scheduleSave();
+}
+findInput.addEventListener("input", () => runFind());
+findInput.addEventListener("keydown", e => {
+  if(e.key === "Enter"){ e.preventDefault(); findStep(e.shiftKey ? -1 : 1); }
+  if(e.key === "Escape"){ e.preventDefault(); closeFindBar(); }
+});
+replaceInput.addEventListener("keydown", e => {
+  if(e.key === "Enter"){ e.preventDefault(); doReplace(); }
+  if(e.key === "Escape"){ e.preventDefault(); closeFindBar(); }
+});
+document.getElementById("findNextBtn").addEventListener("click", () => findStep(1));
+document.getElementById("findPrevBtn").addEventListener("click", () => findStep(-1));
+document.getElementById("replaceBtn").addEventListener("click", doReplace);
+document.getElementById("replaceAllBtn").addEventListener("click", doReplaceAll);
+document.getElementById("findCloseBtn").addEventListener("click", closeFindBar);
+document.getElementById("findBtn").addEventListener("mousedown", e => {
+  e.preventDefault();
+  if(findBar.classList.contains("open")) closeFindBar(); else openFindBar();
+});
+
+/* ---------- 表 ---------- */
+const tablePicker = document.getElementById("tablePicker");
+const tableGrid = document.getElementById("tableGrid");
+const tablePickerLabel = document.getElementById("tablePickerLabel");
+const tableBar = document.getElementById("tableBar");
+let pickerHover = { r: 0, c: 0 };
+for(let r = 0; r < 8; r++){
+  for(let c = 0; c < 8; c++){
+    const cell = document.createElement("div");
+    cell.className = "cell";
+    cell.dataset.r = r; cell.dataset.c = c;
+    cell.addEventListener("mouseenter", () => {
+      pickerHover = { r, c };
+      tableGrid.querySelectorAll(".cell").forEach(el => {
+        el.classList.toggle("on", +el.dataset.r <= r && +el.dataset.c <= c);
+      });
+      tablePickerLabel.textContent = (c + 1) + " 列 × " + (r + 1) + " 行";
+    });
+    cell.addEventListener("click", () => {
+      closeTablePicker();
+      insertTable(c + 1, r + 1);
+    });
+    tableGrid.appendChild(cell);
+  }
+}
+function openTablePicker(){
+  const btn = document.getElementById("tableBtn");
+  const rect = btn.getBoundingClientRect();
+  tablePicker.style.left = Math.min(rect.left, window.innerWidth - 230) + "px";
+  tablePicker.style.top = (rect.bottom + 6) + "px";
+  tablePicker.classList.add("open");
+  tablePickerLabel.textContent = "表を挿入";
+  tableGrid.querySelectorAll(".cell").forEach(el => el.classList.remove("on"));
+}
+function closeTablePicker(){ tablePicker.classList.remove("open"); }
+document.getElementById("tableBtn").addEventListener("mousedown", e => {
+  e.preventDefault();
+  if(tablePicker.classList.contains("open")) closeTablePicker(); else openTablePicker();
+});
+document.addEventListener("mousedown", e => {
+  if(tablePicker.classList.contains("open") && !tablePicker.contains(e.target) && e.target.id !== "tableBtn") closeTablePicker();
+});
+function insertTable(cols, rows){
+  editor.focus();
+  const table = document.createElement("table");
+  table.className = "grid";
+  const tbody = document.createElement("tbody");
+  for(let r = 0; r < rows; r++){
+    const tr = document.createElement("tr");
+    for(let c = 0; c < cols; c++){
+      const td = document.createElement("td");
+      td.innerHTML = "<br>";
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  const after = document.createElement("p");
+  after.innerHTML = "<br>";
+  const blocks = currentBlocks();
+  if(blocks.length) blocks[0].after(table); else editor.appendChild(table);
+  table.after(after);
+  placeCaret(table.querySelector("td"), 0);
+  scheduleSave();
+}
+function currentCell(){
+  const sel = window.getSelection();
+  if(!sel || !sel.rangeCount || !editor.contains(sel.anchorNode)) return null;
+  let el = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+  while(el && el !== editor){ if(el.tagName === "TD" || el.tagName === "TH") return el; el = el.parentElement; }
+  return null;
+}
+function placeCaret(node, offset){
+  if(!node) return;
+  const range = document.createRange();
+  range.setStart(node, offset || 0);
+  range.collapse(true);
+  const sel = window.getSelection();
+  sel.removeAllRanges(); sel.addRange(range);
+}
+function refreshTableBar(){
+  const cell = currentCell();
+  if(!cell){ tableBar.classList.remove("open"); return; }
+  const table = cell.closest("table");
+  const rect = table.getBoundingClientRect();
+  tableBar.classList.add("open");
+  const barH = tableBar.offsetHeight || 40;
+  let top = rect.top - barH - 6;
+  if(top < 4) top = rect.bottom + 6;
+  tableBar.style.left = Math.max(4, rect.left) + "px";
+  tableBar.style.top = top + "px";
+}
+function tableAddRow(){
+  const cell = currentCell(); if(!cell) return;
+  const tr = cell.parentElement;
+  const n = tr.children.length;
+  const ntr = document.createElement("tr");
+  for(let i = 0; i < n; i++){ const td = document.createElement("td"); td.innerHTML = "<br>"; ntr.appendChild(td); }
+  tr.after(ntr);
+  placeCaret(ntr.children[0], 0);
+  scheduleSave(); refreshTableBar();
+}
+function tableAddCol(){
+  const cell = currentCell(); if(!cell) return;
+  const idx = [...cell.parentElement.children].indexOf(cell);
+  const table = cell.closest("table");
+  table.querySelectorAll("tr").forEach(tr => {
+    const td = document.createElement("td");
+    td.innerHTML = "<br>";
+    tr.children[idx].after(td);
+  });
+  placeCaret(cell.parentElement.children[idx + 1], 0);
+  scheduleSave(); refreshTableBar();
+}
+function tableDelRow(){
+  const cell = currentCell(); if(!cell) return;
+  const table = cell.closest("table");
+  const tr = cell.parentElement;
+  if(table.querySelectorAll("tr").length <= 1) return;
+  const next = tr.nextElementSibling || tr.previousElementSibling;
+  tr.remove();
+  if(next) placeCaret(next.children[0], 0);
+  scheduleSave(); refreshTableBar();
+}
+function tableDelCol(){
+  const cell = currentCell(); if(!cell) return;
+  const idx = [...cell.parentElement.children].indexOf(cell);
+  const table = cell.closest("table");
+  if(cell.parentElement.children.length <= 1) return;
+  table.querySelectorAll("tr").forEach(tr => { if(tr.children[idx]) tr.children[idx].remove(); });
+  const row = table.querySelectorAll("tr")[0];
+  scheduleSave(); refreshTableBar();
+}
+function tableDelTable(){
+  const cell = currentCell(); if(!cell) return;
+  const table = cell.closest("table");
+  const next = table.nextElementSibling;
+  table.remove();
+  if(next) placeCaret(next, 0);
+  tableBar.classList.remove("open");
+  scheduleSave();
+}
+document.getElementById("tAddRowBtn").addEventListener("mousedown", e => { e.preventDefault(); tableAddRow(); });
+document.getElementById("tAddColBtn").addEventListener("mousedown", e => { e.preventDefault(); tableAddCol(); });
+document.getElementById("tDelRowBtn").addEventListener("mousedown", e => { e.preventDefault(); tableDelRow(); });
+document.getElementById("tDelColBtn").addEventListener("mousedown", e => { e.preventDefault(); tableDelCol(); });
+document.getElementById("tDelTableBtn").addEventListener("mousedown", e => { e.preventDefault(); tableDelTable(); });
+document.getElementById("stage").addEventListener("scroll", () => { if(tableBar.classList.contains("open")) refreshTableBar(); });
 
 /* ---------- 起動 ---------- */
 loadStore();
