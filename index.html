@@ -683,6 +683,13 @@ function applyStore(store){
   renderList();
 }
 
+function passHeader(){
+  // 合言葉は base64(UTF-8) にして送る（HTTPヘッダーでは日本語が化けるため）
+  const bytes = new TextEncoder().encode(syncCfg.passphrase);
+  let bin = "";
+  bytes.forEach(b => { bin += String.fromCharCode(b); });
+  return btoa(bin);
+}
 async function relayFetch(path, opts, allowWake){
   const deadline = Date.now() + 100000;
   while(true){
@@ -692,7 +699,7 @@ async function relayFetch(path, opts, allowWake){
       const res = await fetch(RELAY_BASE + path, {
         ...(opts || {}),
         signal: ctrl.signal,
-        headers: { "Content-Type": "application/json", "X-Passphrase": syncCfg.passphrase },
+        headers: { "Content-Type": "application/json", "X-Passphrase": passHeader() },
       });
       clearTimeout(timer);
       if(res.status >= 500 && allowWake && Date.now() < deadline){

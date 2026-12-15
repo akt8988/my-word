@@ -36,9 +36,14 @@ function rateLimited(ip) {
   return list.length > 300;
 }
 
-function passphraseOk(given) {
-  if (!given) return false;
-  const a = Buffer.from(String(given));
+function passphraseOk(givenB64) {
+  if (!givenB64) return false;
+  // 合言葉は base64(UTF-8) で送られてくる。HTTPヘッダーは日本語をそのまま
+  // 運べない（ブラウザ・Node双方で文字化けする）ため、この形式に統一している。
+  let given;
+  try { given = Buffer.from(String(givenB64), 'base64').toString('utf-8'); }
+  catch { return false; }
+  const a = Buffer.from(given);
   const b = Buffer.from(PASSPHRASE);
   if (a.length !== b.length) return false;
   return crypto.timingSafeEqual(a, b);
