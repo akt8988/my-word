@@ -142,6 +142,41 @@
   #editor table{border-collapse:collapse; margin:.5em 0;}
   #editor td,#editor th{border:1px solid #999; padding:4px 8px;}
 
+  /* ルーラー（行の開始位置を決める） */
+  #ruler{
+    --mm:3.78px;
+    width:210mm; max-width:100%; margin:0 auto 10px; height:26px;
+    position:sticky; top:0; z-index:6;
+    background:#E9E6DE; border:1px solid var(--line);
+    border-radius:4px; user-select:none; -webkit-user-select:none;
+    box-shadow:0 1px 4px rgba(30,30,40,.12);
+  }
+  #rulerZone{
+    position:absolute; top:0; bottom:0; background-color:#fff;
+    background-image:
+      repeating-linear-gradient(to right, rgba(60,58,50,.35) 0 1px, transparent 1px calc(var(--mm)*10)),
+      repeating-linear-gradient(to right, rgba(60,58,50,.22) 0 1px, transparent 1px calc(var(--mm)*5)),
+      repeating-linear-gradient(to right, rgba(60,58,50,.12) 0 1px, transparent 1px var(--mm));
+    background-size:100% 11px, 100% 7px, 100% 4px;
+    background-position:bottom left; background-repeat:repeat-x;
+  }
+  #rulerZone .num{
+    position:absolute; top:1px; font-size:8.5px; color:#8A867C;
+    transform:translateX(2px); pointer-events:none; line-height:1;
+  }
+  #ruler .mk{
+    position:absolute; width:11px; height:11px; margin-left:-5.5px;
+    background:#6B675C; cursor:ew-resize; touch-action:none; z-index:3;
+  }
+  #ruler .mk:hover, #ruler .mk.drag{background:var(--accent);}
+  #mkFirst{top:0; clip-path:polygon(0 0, 100% 0, 100% 45%, 50% 100%, 0 45%);}
+  #mkLeft{bottom:0; clip-path:polygon(50% 0, 100% 55%, 100% 100%, 0 100%, 0 55%);}
+  #dragTip{
+    position:absolute; top:-22px; transform:translateX(-50%); z-index:4;
+    background:#3C3A32; color:#fff; font-size:11px; padding:1px 7px;
+    border-radius:6px; display:none; pointer-events:none; white-space:nowrap;
+  }
+
   @media (max-width:760px){
     #sidebar{display:none;}
     #stage{padding:12px 6px 40px;}
@@ -151,7 +186,7 @@
   /* ===== 印刷 ===== */
   @page{ size:A4; margin:20mm; }
   @media print{
-    header,#toolbar,#sidebar{display:none !important;}
+    header,#toolbar,#sidebar,#ruler{display:none !important;}
     body{display:block; overflow:visible; background:#fff;}
     #main{display:block;}
     #stage{overflow:visible; padding:0;}
@@ -238,6 +273,13 @@
     </div>
   </aside>
   <div id="stage">
+    <div id="ruler" aria-hidden="true">
+      <div id="rulerZone">
+        <div class="mk" id="mkFirst" title="1行目の開始位置"></div>
+        <div class="mk" id="mkLeft" title="行の開始位置（段落全体）"></div>
+      </div>
+      <div id="dragTip"></div>
+    </div>
     <div id="sheet">
       <div id="editor" contenteditable="true" spellcheck="false"></div>
     </div>
@@ -538,6 +580,18 @@ function paragraphFromBlock(el, listKind){
   else if(ta === "justify") opts.alignment = D.AlignmentType.JUSTIFY;
   if(listKind === "ul") opts.bullet = { level: 0 };
   else if(listKind === "ol") opts.numbering = { reference: "my-ol", level: 0 };
+  // ルーラーで付けた開始位置（インデント）を .docx にも反映する
+  try{
+    const cs = el.ownerDocument.defaultView.getComputedStyle(el);
+    const indL = Math.round(parseFloat(cs.marginLeft) * 15);   // px → twips
+    const indF = Math.round(parseFloat(cs.textIndent) * 15);
+    if(indL || indF){
+      opts.indent = {};
+      if(indL) opts.indent.left = indL;
+      if(indF > 0) opts.indent.firstLine = indF;
+      else if(indF < 0) opts.indent.hanging = -indF;
+    }
+  }catch(e){}
   return new D.Paragraph(opts);
 }
 function tableFromElement(tableEl){
@@ -609,9 +663,185 @@ document.getElementById("saveDocxBtn").addEventListener("click", async () => {
   }
 });
 
+/* =========================================================
+   ルーラー：行の開始位置（段落の左インデント／1行目インデント）
+   マーカーをドラッグすると、選択中の段落の開始位置が変わる。
+   値は段落の style（margin-left / text-indent、mm単位）として
+   文書HTMLに保存されるので、自動保存・同期・.docx書き出しに乗る。
+   ========================================================= */
+const rulerEl = document.getElementById("ruler");
+const rulerZone = document.getElementById("rulerZone");
+const mkFirst = document.getElementById("mkFirst");
+const mkLeft = document.getElementById("mkLeft");
+const dragTip = document.getElementById("dragTip");
+const TEXT_W_MM = 170; // A4幅210mm − 左右マージン20mmずつ
+let pxPerMm = 3.78;
+
+(function buildRulerNumbers(){
+  for(let mm = 0; mm <= TEXT_W_MM; mm += 10){
+    const s = document.createElement("span");
+    s.className = "num";
+    s.style.left = "calc(var(--mm) * " + mm + ")";
+    s.textContent = String(mm / 10);
+    rulerZone.appendChild(s);
+  }
+})();
+
+function measureRuler(){
+  const er = editor.getBoundingClientRect();
+  const rr = rulerEl.getBoundingClientRect();
+  if(er.width > 0){
+    pxPerMm = er.width / TEXT_W_MM;
+    rulerEl.style.setProperty("--mm", pxPerMm + "px");
+    rulerZone.style.left = (er.left - rr.left) + "px";
+    rulerZone.style.width = er.width + "px";
+  }
+}
+function blockOf(node){
+  let el = node && node.nodeType === 1 ? node : node && node.parentElement;
+  while(el && el.parentElement !== editor) el = el.parentElement;
+  return el && /^(P|H[1-6]|DIV)$/.test(el.tagName) ? el : null;
+}
+function wrapBareBlock(topNode){
+  // エディタ直下に裸でいるテキスト等（連続したインライン要素）を <p> に包む
+  const isBlock = n => n.nodeType === 1 && /^(P|H[1-6]|DIV|UL|OL|TABLE|BLOCKQUOTE)$/.test(n.tagName);
+  let start = topNode, end = topNode;
+  while(start.previousSibling && !isBlock(start.previousSibling)) start = start.previousSibling;
+  while(end.nextSibling && !isBlock(end.nextSibling)) end = end.nextSibling;
+  const p = document.createElement("p");
+  editor.insertBefore(p, start);
+  let n = start;
+  while(n){
+    const next = n === end ? null : n.nextSibling;
+    p.appendChild(n);
+    if(n === end) break;
+    n = next;
+  }
+  return p;
+}
+function normalizeBareInRange(range){
+  // 選択範囲にかかる、エディタ直下の裸テキスト等を段落に包んでから対象にする
+  const isBlockEl = n => n.nodeType === 1 && /^(P|H[1-6]|DIV|UL|OL|TABLE|BLOCKQUOTE)$/.test(n.tagName);
+  const sn = range.startContainer, so = range.startOffset;
+  const en = range.endContainer, eo = range.endOffset;
+  let touched = false;
+  for(const n of [...editor.childNodes]){
+    if(n.parentElement !== editor || isBlockEl(n)) continue;
+    if(range.intersectsNode(n)){ wrapBareBlock(n); touched = true; }
+  }
+  if(touched){
+    try{
+      const r = document.createRange();
+      r.setStart(sn, Math.min(so, (sn.textContent || "").length));
+      r.setEnd(en, Math.min(eo, (en.textContent || "").length));
+      const sel = window.getSelection();
+      sel.removeAllRanges(); sel.addRange(r);
+    }catch(e){}
+  }
+}
+function currentBlocks(){
+  const sel = window.getSelection();
+  if(!sel || !sel.rangeCount) return [];
+  const range = sel.getRangeAt(0);
+  const found = [];
+  for(const el of editor.children){
+    if(/^(P|H[1-6]|DIV)$/.test(el.tagName) && range.intersectsNode(el)) found.push(el);
+  }
+  if(!found.length){
+    const b = blockOf(range.startContainer);
+    if(b) found.push(b);
+    else{
+      // 段落に入っていない裸のテキスト上にキャレットがある場合は、その場で段落に包む
+      let top = range.startContainer;
+      while(top && top.parentElement !== editor) top = top.parentElement;
+      if(top && top.parentElement === editor && !/^(UL|OL|TABLE)$/.test(top.tagName)){
+        const sn = range.startContainer, so = range.startOffset;
+        found.push(wrapBareBlock(top));
+        try{
+          const r2 = document.createRange();
+          r2.setStart(sn, Math.min(so, (sn.textContent || "").length));
+          r2.collapse(true);
+          sel.removeAllRanges(); sel.addRange(r2);
+        }catch(e){}
+      }
+    }
+  }
+  return found;
+}
+function getIndent(el){
+  const cs = getComputedStyle(el);
+  const L = parseFloat(cs.marginLeft) / pxPerMm;
+  const F = parseFloat(cs.textIndent) / pxPerMm;
+  return { left: isNaN(L) ? 0 : L, first: isNaN(F) ? 0 : F };
+}
+function setIndent(el, L, F){
+  el.style.marginLeft = L ? (Math.round(L * 10) / 10) + "mm" : "";
+  el.style.textIndent = F ? (Math.round(F * 10) / 10) + "mm" : "";
+}
+function refreshRuler(){
+  measureRuler();
+  const blocks = currentBlocks();
+  const ind = blocks.length ? getIndent(blocks[0]) : { left: 0, first: 0 };
+  mkLeft.style.left = (ind.left * pxPerMm) + "px";
+  mkFirst.style.left = ((ind.left + ind.first) * pxPerMm) + "px";
+  rulerEl.style.opacity = blocks.length ? "1" : ".45";
+}
+function startMarkerDrag(which){
+  return e => {
+    const sel0 = window.getSelection();
+    if(sel0 && sel0.rangeCount) normalizeBareInRange(sel0.getRangeAt(0));
+    const blocks = currentBlocks();
+    if(!blocks.length) return;
+    e.preventDefault();
+    const marker = which === "left" ? mkLeft : mkFirst;
+    marker.classList.add("drag");
+    try{ marker.setPointerCapture(e.pointerId); }catch(err){}
+    const er = editor.getBoundingClientRect();
+    const ppm = er.width / TEXT_W_MM;
+    const base = blocks.map(b => getIndent(b));
+    const move = ev => {
+      let pos = (ev.clientX - er.left) / ppm;
+      pos = Math.max(0, Math.min(TEXT_W_MM, Math.round(pos)));
+      blocks.forEach((b, i) => {
+        if(which === "left") setIndent(b, pos, base[i].first);
+        else setIndent(b, base[i].left, Math.max(-base[i].left, pos - base[i].left));
+      });
+      const ind = getIndent(blocks[0]);
+      mkLeft.style.left = (ind.left * pxPerMm) + "px";
+      mkFirst.style.left = ((ind.left + ind.first) * pxPerMm) + "px";
+      dragTip.style.display = "block";
+      dragTip.style.left = ((which === "left" ? ind.left : ind.left + ind.first) * pxPerMm + rulerZone.offsetLeft) + "px";
+      dragTip.textContent = which === "left"
+        ? "開始位置 " + Math.round(ind.left) + "mm"
+        : "1行目 " + Math.round(ind.left + ind.first) + "mm";
+    };
+    const up = () => {
+      marker.classList.remove("drag");
+      dragTip.style.display = "none";
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      scheduleSave();
+      refreshRuler();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  };
+}
+mkLeft.addEventListener("pointerdown", startMarkerDrag("left"));
+mkFirst.addEventListener("pointerdown", startMarkerDrag("first"));
+let rulerRaf = 0;
+document.addEventListener("selectionchange", () => {
+  if(rulerRaf) return;
+  rulerRaf = requestAnimationFrame(() => { rulerRaf = 0; refreshRuler(); });
+});
+window.addEventListener("resize", refreshRuler);
+
 /* ---------- 起動 ---------- */
 loadStore();
 openDoc(currentId, true);
+refreshRuler();
 </script>
 <script>
 "use strict";
