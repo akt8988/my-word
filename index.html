@@ -243,25 +243,26 @@
   #editor h2{font-size:16pt; margin:.85em 0 .4em; line-height:1.35;}
   #editor h3{font-size:14pt; margin:.9em 0 .35em; line-height:1.35;}
   #editor ul,#editor ol{margin:.2em 0 .5em 1.4em;}
-  /* 改ページ（Ctrl+Enter）：前のページの下余白＋隙間＋次のページの上余白で「次のページ」らしく見せる */
+  /* 改ページ（Ctrl+Enter）：そのページの残りを白で埋めてから、隙間＋次のページの上余白。
+     埋める量（--fill）は layoutPages() がページ単位で計算して入れる */
   #editor .pb{
     margin:0 calc(-1 * var(--m-r, 20mm)) 0 calc(-1 * var(--m-l, 20mm));
-    height:calc(var(--m-b, 20mm) + 30px + var(--m-t, 20mm));
+    height:calc(var(--fill, 0mm) + var(--m-b, 20mm) + 30px + var(--m-t, 20mm));
     position:relative; page-break-after:always; break-after:page;
     background:linear-gradient(to bottom,
-      #fff 0, #fff var(--m-b, 20mm),
-      #EDEEF0 var(--m-b, 20mm), #EDEEF0 calc(var(--m-b, 20mm) + 30px),
-      #fff calc(var(--m-b, 20mm) + 30px), #fff 100%);
+      #fff 0, #fff calc(var(--fill, 0mm) + var(--m-b, 20mm)),
+      #EDEEF0 calc(var(--fill, 0mm) + var(--m-b, 20mm)), #EDEEF0 calc(var(--fill, 0mm) + var(--m-b, 20mm) + 30px),
+      #fff calc(var(--fill, 0mm) + var(--m-b, 20mm) + 30px), #fff 100%);
   }
   #editor .pb::before{
     content:""; position:absolute; left:0; right:0;
-    top:var(--m-b, 20mm); height:30px;
+    top:calc(var(--fill, 0mm) + var(--m-b, 20mm)); height:30px;
     border-top:1px solid #D8D5CC; border-bottom:1px solid #D8D5CC;
     box-shadow:inset 0 7px 6px -6px rgba(30,30,40,.35), inset 0 -7px 6px -6px rgba(30,30,40,.35);
   }
   #editor .pb::after{
     content:"改ページ"; position:absolute;
-    top:calc(var(--m-b, 20mm) + 15px); left:50%; transform:translate(-50%,-50%);
+    top:calc(var(--fill, 0mm) + var(--m-b, 20mm) + 15px); left:50%; transform:translate(-50%,-50%);
     font-size:10px; color:#8A867C; letter-spacing:.25em;
     font-family:"Yu Gothic","游ゴシック",sans-serif;
   }
@@ -766,7 +767,7 @@ function insertPageBreak(){
     const r = document.createRange(); r.setStart(np, 0); r.collapse(true);
     sel.removeAllRanges(); sel.addRange(r);
     scheduleSave(); refreshRuler();
-    updateSheetHeight();
+    layoutPages();
     warpToNextPage(np);
     return;
   }
@@ -782,7 +783,7 @@ function insertPageBreak(){
   const r3 = document.createRange(); r3.setStart(after, 0); r3.collapse(true);
   sel.removeAllRanges(); sel.addRange(r3);
   scheduleSave(); refreshRuler();
-  updateSheetHeight();
+  layoutPages();
   warpToNextPage(after);
 }
 
@@ -1872,22 +1873,42 @@ const mInputs = {
   l: document.getElementById("mLeft"),
   r: document.getElementById("mRight"),
 };
-function updateSheetHeight(){
-  // 用紙の高さ × ページ数（改ページの数＋1）を最低の高さにする。
-  // これがないと、改ページの後ろにスクロールする余地がなく「次のページ」まで飛べない。
+function layoutPages(){
+  // ページ単位のレイアウト：各改ページの手前を「そのページの残り」として白で埋め、
+  // どのページも用紙サイズそのまま（A4なら297mm）の高さにする。
+  // あわせてシート全体の高さもページ数の倍数にそろえる。
   const doc = currentDoc();
   if(!doc) return;
-  const sz = PAPER_SIZES[docPage(doc).size] || PAPER_SIZES.A4;
-  const pages = editor.querySelectorAll(".pb").length + 1;
+  const pg = docPage(doc);
+  const sz = PAPER_SIZES[pg.size] || PAPER_SIZES.A4;
+  const contentH = Math.max(50, sz.h - pg.m.t - pg.m.b); // 1ページの本文エリア（mm）
+  const z = settings.zoom || 1;
+  const er = editor.getBoundingClientRect();
+  if(er.width <= 0) return;
+  const ppmR = er.width / textWidthMm(); // 見かけpx/mm
+  const pbs = [...editor.querySelectorAll(".pb")];
+  for(const pb of pbs){
+    const xMm = (pb.getBoundingClientRect().top - er.top) / ppmR;
+    const fill = (contentH - (xMm % contentH)) % contentH;
+    pb.style.setProperty("--fill", fill.toFixed(2) + "mm");
+  }
+  const ppmL = ppmR / z; // レイアウトpx/mm
+  const contentMm = editor.offsetHeight / ppmL - pbs.length * (30 / ppmL);
+  const pages = Math.max(pbs.length + 1, Math.ceil(contentMm / contentH - 0.001));
   sheetEl.style.minHeight = (pages * sz.h) + "mm";
 }
+let lpResizeT = 0;
+window.addEventListener("resize", () => {
+  clearTimeout(lpResizeT);
+  lpResizeT = setTimeout(layoutPages, 200);
+});
 function applyPage(){
   const doc = currentDoc();
   if(!doc) return;
   const pg = docPage(doc);
   const sz = PAPER_SIZES[pg.size] || PAPER_SIZES.A4;
   sheetEl.style.width = sz.w + "mm";
-  updateSheetHeight();
+  layoutPages();
   sheetEl.style.padding = pg.m.t + "mm " + pg.m.r + "mm " + pg.m.b + "mm " + pg.m.l + "mm";
   sheetEl.style.setProperty("--m-t", pg.m.t + "mm");
   sheetEl.style.setProperty("--m-r", pg.m.r + "mm");
@@ -1997,7 +2018,7 @@ document.getElementById("checkBtn").addEventListener("mousedown", e => { e.preve
 let fixChkRaf = 0;
 editor.addEventListener("input", () => {
   if(fixChkRaf) return;
-  fixChkRaf = requestAnimationFrame(() => { fixChkRaf = 0; fixChecklists(); updateSheetHeight(); });
+  fixChkRaf = requestAnimationFrame(() => { fixChkRaf = 0; fixChecklists(); layoutPages(); });
 });
 editor.addEventListener("change", e => {
   if(e.target && e.target.matches && e.target.matches("ul.checklist input[type=checkbox]")){
