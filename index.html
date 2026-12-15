@@ -134,11 +134,21 @@
     font-size:11pt; line-height:1.7; color:#1A1A1A; word-break:break-word;
   }
   #editor p{margin:0 0 .35em;}
-  #editor h1{font-size:17pt; margin:.7em 0 .4em; line-height:1.4;}
-  #editor h2{font-size:13.5pt; margin:.8em 0 .35em; line-height:1.4;}
-  #editor h3{font-size:11.5pt; margin:.8em 0 .3em; line-height:1.4;}
+  #editor h1{font-size:20pt; margin:.8em 0 .45em; line-height:1.35;}
+  #editor h2{font-size:16pt; margin:.85em 0 .4em; line-height:1.35;}
+  #editor h3{font-size:14pt; margin:.9em 0 .35em; line-height:1.35;}
   #editor ul,#editor ol{margin:.2em 0 .5em 1.4em;}
-  #editor img{max-width:100%;}
+  /* 改ページ（Ctrl+Enter） */
+  #editor .pb{
+    border-top:2px dashed #C9C4B8; margin:18px -20mm; height:0;
+    position:relative; page-break-after:always; break-after:page;
+  }
+  #editor .pb::after{
+    content:"改ページ"; position:absolute; top:-8px; left:50%; transform:translateX(-50%);
+    background:#fff; padding:0 10px; font-size:10px; color:#8A867C; letter-spacing:.25em;
+    font-family:"Yu Gothic","游ゴシック",sans-serif;
+  }
+  #editor img{max-width:100%; height:auto;}
   #editor table{border-collapse:collapse; margin:.5em 0;}
   #editor td,#editor th{border:1px solid #999; padding:4px 8px;}
 
@@ -181,6 +191,7 @@
     #sidebar{display:none;}
     #stage{padding:12px 6px 40px;}
     #sheet{padding:14mm 12mm;}
+    #editor .pb{margin:18px -12mm;}
   }
 
   /* ===== 印刷 ===== */
@@ -192,6 +203,8 @@
     #stage{overflow:visible; padding:0;}
     #sheet{box-shadow:none; width:auto; padding:0; min-height:0;}
     #editor{min-height:0;}
+    #editor .pb{border:none; margin:0;}
+    #editor .pb::after{display:none;}
   }
 </style>
 </head>
@@ -259,6 +272,11 @@
   <div class="tgroup">
     <button class="tbtn" id="undoBtn" title="元に戻す">↩ 戻す</button>
     <button class="tbtn" id="redoBtn" title="やり直し">↪ やり直し</button>
+  </div>
+  <div class="tsep"></div>
+  <div class="tgroup">
+    <button class="tbtn" id="imgBtn" title="画像を挿入（貼り付けでも入ります）">画像</button>
+    <input type="file" id="imgInput" accept="image/*" multiple hidden>
   </div>
 </div>
 
@@ -431,7 +449,115 @@ document.getElementById("newDocBtn").addEventListener("click", () => {
 titleInp.addEventListener("input", scheduleSave);
 editor.addEventListener("input", scheduleSave);
 editor.addEventListener("keydown", e => {
+  if((e.ctrlKey || e.metaKey) && e.key === "Enter"){ e.preventDefault(); insertPageBreak(); }
   if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s"){ e.preventDefault(); persist(true); }
+});
+
+/* ---------- 改ページ（Ctrl / Cmd + Enter） ---------- */
+function insertPageBreak(){
+  const sel = window.getSelection();
+  if(!sel || !sel.rangeCount) return;
+  const range = sel.getRangeAt(0);
+  if(!range.collapsed) range.deleteContents();
+  const pb = document.createElement("div");
+  pb.className = "pb";
+  pb.contentEditable = "false";
+  const block = blockOf(range.startContainer);
+  if(!block){
+    // リストの中など、段落の外にいるときは、その要素の後ろに改ページを入れる
+    let top = range.startContainer;
+    while(top && top.parentElement !== editor) top = top.parentElement;
+    if(!top || top.parentElement !== editor) return;
+    const np = document.createElement("p");
+    np.innerHTML = "<br>";
+    top.after(pb); pb.after(np);
+    const r = document.createRange(); r.setStart(np, 0); r.collapse(true);
+    sel.removeAllRanges(); sel.addRange(r);
+    scheduleSave(); refreshRuler();
+    return;
+  }
+  // キャレット位置で段落を割り、後半を改ページの後ろへ送る
+  const after = block.cloneNode(false);
+  const r2 = document.createRange();
+  r2.setStart(range.startContainer, range.startOffset);
+  r2.setEnd(block, block.childNodes.length);
+  after.appendChild(r2.extractContents());
+  if(!after.childNodes.length) after.innerHTML = "<br>";
+  if(!block.childNodes.length) block.innerHTML = "<br>";
+  block.after(pb); pb.after(after);
+  const r3 = document.createRange(); r3.setStart(after, 0); r3.collapse(true);
+  sel.removeAllRanges(); sel.addRange(r3);
+  scheduleSave(); refreshRuler();
+}
+
+/* ---------- 画像の貼り付け・挿入 ----------
+   画像は長辺1400pxまでに縮小して文書に埋め込む（保存・同期の容量対策）。
+   PNGは容量が小さければそのまま、大きければJPEGにする。 */
+function insertImageFile(file){
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    URL.revokeObjectURL(url);
+    const MAX = 1400;
+    let w = img.naturalWidth, h = img.naturalHeight;
+    if(Math.max(w, h) > MAX){
+      const s = MAX / Math.max(w, h);
+      w = Math.round(w * s); h = Math.round(h * s);
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h;
+    canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+    let dataUrl = canvas.toDataURL("image/jpeg", 0.88);
+    if(file.type === "image/png"){
+      const pngUrl = canvas.toDataURL("image/png");
+      if(pngUrl.length < 600 * 1024) dataUrl = pngUrl;
+    }
+    insertImageAtCaret(dataUrl, w, h);
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); alert("画像を読み込めませんでした"); };
+  img.src = url;
+}
+function insertImageAtCaret(dataUrl, w, h){
+  editor.focus();
+  const el = document.createElement("img");
+  el.src = dataUrl;
+  el.alt = "";
+  if(w) el.setAttribute("width", w);
+  if(h) el.setAttribute("height", h);
+  const sel = window.getSelection();
+  if(sel && sel.rangeCount && editor.contains(sel.anchorNode)){
+    const range = sel.getRangeAt(0);
+    range.deleteContents();
+    range.insertNode(el);
+    range.setStartAfter(el); range.collapse(true);
+    sel.removeAllRanges(); sel.addRange(range);
+  }else{
+    const p = document.createElement("p");
+    p.appendChild(el);
+    editor.appendChild(p);
+  }
+  scheduleSave();
+}
+editor.addEventListener("paste", e => {
+  const items = (e.clipboardData && e.clipboardData.items) || [];
+  const files = [];
+  for(const it of items){
+    if(it.type && it.type.indexOf("image/") === 0){
+      const f = it.getAsFile();
+      if(f) files.push(f);
+    }
+  }
+  if(!files.length) return; // テキスト等の貼り付けは通常どおり
+  e.preventDefault();
+  files.forEach(f => insertImageFile(f));
+});
+document.getElementById("imgBtn").addEventListener("mousedown", e => {
+  e.preventDefault();
+  document.getElementById("imgInput").click();
+});
+document.getElementById("imgInput").addEventListener("change", e => {
+  [...e.target.files].forEach(f => insertImageFile(f));
+  e.target.value = "";
 });
 
 /* ---------- ツールバー ---------- */
@@ -534,6 +660,17 @@ function inlineRuns(node, props, out){
   if(node.nodeType !== 1) return;
   const tag = node.tagName;
   if(tag === "BR"){ out.push(new D.TextRun(Object.assign({ text: "" }, props, { break: 1 }))); return; }
+  if(tag === "IMG"){
+    // 貼り付け画像（data URL）を .docx の画像として埋め込む
+    const info = dataUrlBytes(node.getAttribute("src"));
+    if(info){
+      let w = node.naturalWidth || +node.getAttribute("width") || 480;
+      let h = node.naturalHeight || +node.getAttribute("height") || Math.round(w * 0.75);
+      if(w > 642){ h = Math.round(h * 642 / w); w = 642; }
+      try{ out.push(new D.ImageRun({ type: info.type, data: info.bytes, transformation: { width: w, height: h } })); }catch(e){}
+    }
+    return;
+  }
   const p = Object.assign({}, props);
   if(tag === "B" || tag === "STRONG") p.bold = true;
   if(tag === "I" || tag === "EM") p.italics = true;
@@ -563,12 +700,23 @@ function inlineRuns(node, props, out){
   }
   for(const child of node.childNodes) inlineRuns(child, p, out);
 }
+function dataUrlBytes(src){
+  const m = /^data:(image\/(png|jpeg|gif|bmp));base64,(.+)$/.exec(src || "");
+  if(!m) return null;
+  try{
+    const bin = atob(m[3]);
+    const bytes = new Uint8Array(bin.length);
+    for(let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return { type: m[2] === "jpeg" ? "jpg" : m[2], bytes };
+  }catch(e){ return null; }
+}
 const DEFAULT_RUN = { font: { name: "Yu Mincho", eastAsia: "游明朝" }, size: 22 };
-function paragraphFromBlock(el, listKind){
+function paragraphFromBlock(el, listKind, pageBreakBefore){
   const runs = [];
   for(const child of el.childNodes) inlineRuns(child, Object.assign({}, DEFAULT_RUN), runs);
   if(!runs.length) runs.push(new D.TextRun(Object.assign({ text: "" }, DEFAULT_RUN)));
   const opts = { children: runs, spacing: { line: 360 } };
+  if(pageBreakBefore) opts.pageBreakBefore = true;
   const tag = el.tagName;
   if(tag === "H1") opts.heading = D.HeadingLevel.HEADING_1;
   else if(tag === "H2") opts.heading = D.HeadingLevel.HEADING_2;
@@ -612,12 +760,14 @@ function tableFromElement(tableEl){
 function blocksFromContainer(container){
   const out = [];
   let inlineBuf = [];
+  let pendingBreak = false; // 直前に改ページがあったら、次の段落を改ページ始まりにする
   const flushInline = () => {
     const meaningful = inlineBuf.some(n => n.nodeType === 1 || (n.nodeType === 3 && n.textContent.trim()));
     if(meaningful){
       const holder = document.createElement("div");
       for(const n of inlineBuf) holder.appendChild(n.cloneNode(true));
-      out.push(paragraphFromBlock(holder));
+      out.push(paragraphFromBlock(holder, null, pendingBreak));
+      pendingBreak = false;
     }
     inlineBuf = [];
   };
@@ -625,13 +775,16 @@ function blocksFromContainer(container){
     if(node.nodeType === 3){ inlineBuf.push(node); continue; }
     if(node.nodeType !== 1) continue;
     const tag = node.tagName;
-    if(tag === "UL" || tag === "OL"){
+    if(tag === "DIV" && node.classList.contains("pb")){ flushInline(); pendingBreak = true; }
+    else if(tag === "UL" || tag === "OL"){
       flushInline();
       const kind = tag === "UL" ? "ul" : "ol";
-      for(const li of node.children) if(li.tagName === "LI") out.push(paragraphFromBlock(li, kind));
+      for(const li of node.children){
+        if(li.tagName === "LI"){ out.push(paragraphFromBlock(li, kind, pendingBreak)); pendingBreak = false; }
+      }
     }
-    else if(tag === "TABLE"){ flushInline(); out.push(tableFromElement(node)); }
-    else if(/^(P|H[1-6]|DIV|BLOCKQUOTE|LI)$/.test(tag)){ flushInline(); out.push(paragraphFromBlock(node)); }
+    else if(tag === "TABLE"){ flushInline(); pendingBreak = false; out.push(tableFromElement(node)); }
+    else if(/^(P|H[1-6]|DIV|BLOCKQUOTE|LI)$/.test(tag)){ flushInline(); out.push(paragraphFromBlock(node, null, pendingBreak)); pendingBreak = false; }
     else inlineBuf.push(node);
   }
   flushInline();
