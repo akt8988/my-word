@@ -243,14 +243,26 @@
   #editor h2{font-size:16pt; margin:.85em 0 .4em; line-height:1.35;}
   #editor h3{font-size:14pt; margin:.9em 0 .35em; line-height:1.35;}
   #editor ul,#editor ol{margin:.2em 0 .5em 1.4em;}
-  /* 改ページ（Ctrl+Enter） */
+  /* 改ページ（Ctrl+Enter）：前のページの下余白＋隙間＋次のページの上余白で「次のページ」らしく見せる */
   #editor .pb{
-    border-top:2px dashed #C9C4B8; margin:18px -20mm; height:0;
+    margin:0 calc(-1 * var(--m-r, 20mm)) 0 calc(-1 * var(--m-l, 20mm));
+    height:calc(var(--m-b, 20mm) + 30px + var(--m-t, 20mm));
     position:relative; page-break-after:always; break-after:page;
+    background:linear-gradient(to bottom,
+      #fff 0, #fff var(--m-b, 20mm),
+      #EDEEF0 var(--m-b, 20mm), #EDEEF0 calc(var(--m-b, 20mm) + 30px),
+      #fff calc(var(--m-b, 20mm) + 30px), #fff 100%);
+  }
+  #editor .pb::before{
+    content:""; position:absolute; left:0; right:0;
+    top:var(--m-b, 20mm); height:30px;
+    border-top:1px solid #D8D5CC; border-bottom:1px solid #D8D5CC;
+    box-shadow:inset 0 7px 6px -6px rgba(30,30,40,.35), inset 0 -7px 6px -6px rgba(30,30,40,.35);
   }
   #editor .pb::after{
-    content:"改ページ"; position:absolute; top:-8px; left:50%; transform:translateX(-50%);
-    background:#fff; padding:0 10px; font-size:10px; color:#8A867C; letter-spacing:.25em;
+    content:"改ページ"; position:absolute;
+    top:calc(var(--m-b, 20mm) + 15px); left:50%; transform:translate(-50%,-50%);
+    font-size:10px; color:#8A867C; letter-spacing:.25em;
     font-family:"Yu Gothic","游ゴシック",sans-serif;
   }
   #editor img{max-width:100%; height:auto;}
@@ -296,7 +308,6 @@
     #sidebar{display:none;}
     #stage{padding:12px 6px 40px;}
     #sheet{padding:14mm 12mm;}
-    #editor .pb{margin:18px -12mm;}
   }
 
   /* ===== 印刷 ===== */
@@ -309,8 +320,8 @@
     #pageWrap{zoom:1 !important;}
     #sheet{box-shadow:none; width:auto; padding:0; min-height:0;}
     #editor{min-height:0;}
-    #editor .pb{border:none; margin:0;}
-    #editor .pb::after{display:none;}
+    #editor .pb{margin:0; height:0; background:none;}
+    #editor .pb::before,#editor .pb::after{display:none;}
   }
 </style>
 <style id="pageNumCss">
@@ -720,6 +731,21 @@ editor.addEventListener("keydown", e => {
 });
 
 /* ---------- 改ページ（Ctrl / Cmd + Enter） ---------- */
+function warpToNextPage(nextBlock){
+  // 改ページのあと、次のページの上端が画面の上に来るようスクロールする（ページをめくる感覚）
+  requestAnimationFrame(() => {
+    const stage = document.getElementById("stage");
+    const pg = docPage(currentDoc());
+    const er = editor.getBoundingClientRect();
+    const ppm = er.width / textWidthMm();
+    const nb = nextBlock.getBoundingClientRect();
+    const pageTop = nb.top - pg.m.t * ppm;
+    const stageTop = stage.getBoundingClientRect().top;
+    const target = stage.scrollTop + (pageTop - stageTop) - 14;
+    // ワープなので一瞬で飛ぶ（smooth だと続けて打つ文字のキャレット表示に割り込まれて中途半端に止まる）
+    stage.scrollTo({ top: Math.max(0, target), behavior: "auto" });
+  });
+}
 function insertPageBreak(){
   const sel = window.getSelection();
   if(!sel || !sel.rangeCount) return;
@@ -740,6 +766,8 @@ function insertPageBreak(){
     const r = document.createRange(); r.setStart(np, 0); r.collapse(true);
     sel.removeAllRanges(); sel.addRange(r);
     scheduleSave(); refreshRuler();
+    updateSheetHeight();
+    warpToNextPage(np);
     return;
   }
   // キャレット位置で段落を割り、後半を改ページの後ろへ送る
@@ -754,6 +782,8 @@ function insertPageBreak(){
   const r3 = document.createRange(); r3.setStart(after, 0); r3.collapse(true);
   sel.removeAllRanges(); sel.addRange(r3);
   scheduleSave(); refreshRuler();
+  updateSheetHeight();
+  warpToNextPage(after);
 }
 
 /* ---------- 画像の貼り付け・挿入 ----------
@@ -1842,14 +1872,27 @@ const mInputs = {
   l: document.getElementById("mLeft"),
   r: document.getElementById("mRight"),
 };
+function updateSheetHeight(){
+  // 用紙の高さ × ページ数（改ページの数＋1）を最低の高さにする。
+  // これがないと、改ページの後ろにスクロールする余地がなく「次のページ」まで飛べない。
+  const doc = currentDoc();
+  if(!doc) return;
+  const sz = PAPER_SIZES[docPage(doc).size] || PAPER_SIZES.A4;
+  const pages = editor.querySelectorAll(".pb").length + 1;
+  sheetEl.style.minHeight = (pages * sz.h) + "mm";
+}
 function applyPage(){
   const doc = currentDoc();
   if(!doc) return;
   const pg = docPage(doc);
   const sz = PAPER_SIZES[pg.size] || PAPER_SIZES.A4;
   sheetEl.style.width = sz.w + "mm";
-  sheetEl.style.minHeight = sz.h + "mm";
+  updateSheetHeight();
   sheetEl.style.padding = pg.m.t + "mm " + pg.m.r + "mm " + pg.m.b + "mm " + pg.m.l + "mm";
+  sheetEl.style.setProperty("--m-t", pg.m.t + "mm");
+  sheetEl.style.setProperty("--m-r", pg.m.r + "mm");
+  sheetEl.style.setProperty("--m-b", pg.m.b + "mm");
+  sheetEl.style.setProperty("--m-l", pg.m.l + "mm");
   editor.style.minHeight = Math.max(40, sz.h - pg.m.t - pg.m.b - 4) + "mm";
   const st = document.getElementById("pageCss");
   if(st) st.textContent = "@page{ size:" + sz.w + "mm " + sz.h + "mm; margin:" + pg.m.t + "mm " + pg.m.r + "mm " + pg.m.b + "mm " + pg.m.l + "mm; }";
@@ -1954,7 +1997,7 @@ document.getElementById("checkBtn").addEventListener("mousedown", e => { e.preve
 let fixChkRaf = 0;
 editor.addEventListener("input", () => {
   if(fixChkRaf) return;
-  fixChkRaf = requestAnimationFrame(() => { fixChkRaf = 0; fixChecklists(); });
+  fixChkRaf = requestAnimationFrame(() => { fixChkRaf = 0; fixChecklists(); updateSheetHeight(); });
 });
 editor.addEventListener("change", e => {
   if(e.target && e.target.matches && e.target.matches("ul.checklist input[type=checkbox]")){
