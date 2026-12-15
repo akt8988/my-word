@@ -708,12 +708,19 @@ editor.addEventListener("keydown", e => {
   if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k"){ e.preventDefault(); openLinkModal(); }
   if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f"){ e.preventDefault(); openFindBar(); }
   if(e.key === "Backspace" && window.getSelection() && window.getSelection().isCollapsed){
-    // チェックリスト項目の先頭での Backspace は自前で処理する
-    // （素のままだとチェックボックスが消えた瞬間に fixChecklists が付け直し、項目を消せなくなる）
-    const li = caretChecklistLi();
+    // リスト項目の先頭での Backspace のうち、ブラウザの標準動作が壊れるケースを自前で処理する
+    // ・チェックリスト：チェックボックスが消えた瞬間に付け直されて項目が消せない
+    // ・リストの先頭項目：上の行が空白だと空白行だけ消えて行頭記号が残り、二度と消せない
+    const li = caretListLi();
     if(li && caretAtLiStart(li, window.getSelection().getRangeAt(0))){
-      e.preventDefault();
-      backspaceChecklistItem(li);
+      const isCheck = li.parentElement.classList.contains("checklist");
+      if(li.previousElementSibling){
+        if(isCheck){ e.preventDefault(); backspaceChecklistItem(li); }
+        // 通常リストの2項目目以降はブラウザの連結が正しく働く
+      }else if(li.parentElement.parentElement === editor){
+        e.preventDefault();
+        backspaceFirstListItem(li);
+      }
     }
   }
   if(e.key === "Tab"){
@@ -2049,6 +2056,56 @@ function caretChecklistLi(){
     el = el.parentElement;
   }
   return null;
+}
+function caretListLi(){
+  const sel = window.getSelection();
+  if(!sel || !sel.rangeCount || !editor.contains(sel.anchorNode)) return null;
+  let el = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+  while(el && el !== editor){
+    if(el.tagName === "LI" && el.parentElement && /^(UL|OL)$/.test(el.parentElement.tagName)) return el;
+    el = el.parentElement;
+  }
+  return null;
+}
+function placeCaretEnd(el){
+  const kids = el.childNodes;
+  if(kids.length){
+    const last = kids[kids.length - 1];
+    if(last.nodeType === 3){ placeCaret(last, last.length); return; }
+  }
+  placeCaret(el, kids.length);
+}
+function backspaceFirstListItem(li){
+  // リストの先頭項目の Backspace：上の段落があればそこへつなげ、無ければ段落として外へ出す。
+  // ブラウザ標準だと「上の空白行だけ消えて行頭記号が残る」ため自前で処理する。
+  const list = li.parentElement;
+  let nodes = [...li.childNodes].filter(n => !(n.nodeType === 1 && n.tagName === "INPUT"));
+  if(li.textContent === "") nodes = [];
+  const prevBlock = list.previousElementSibling;
+  const mergeable = prevBlock && /^(P|H[1-6]|DIV)$/.test(prevBlock.tagName)
+    && !prevBlock.classList.contains("pb") && !prevBlock.classList.contains("textbox");
+  if(mergeable){
+    if(prevBlock.textContent === ""){
+      const br = prevBlock.querySelector("br");
+      if(br) br.remove();
+    }
+    const before = prevBlock.childNodes.length;
+    nodes.forEach(n => prevBlock.appendChild(n));
+    li.remove();
+    if(!list.querySelector("li")) list.remove();
+    if(prevBlock.childNodes.length > before) placeCaret(prevBlock, before);
+    else placeCaretEnd(prevBlock);
+  }else{
+    const p = document.createElement("p");
+    nodes.forEach(n => p.appendChild(n));
+    if(!p.childNodes.length) p.innerHTML = "<br>";
+    list.before(p);
+    li.remove();
+    if(!list.querySelector("li")) list.remove();
+    placeCaret(p, 0);
+  }
+  fixChecklists();
+  scheduleSave();
 }
 function caretAtLiStart(li, range){
   // li の中身のうち、キャレットより前にあるものがチェックボックスだけなら「先頭」
